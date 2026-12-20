@@ -1,0 +1,36 @@
+// Copyright 2026 The blake3-rattle Authors
+// SPDX-License-Identifier: GPL-3.0-only
+
+//! The hash function BLAKE3, with the interface of the Rust crate `blake3`: digests, digests under a key, keys from a
+//! secret, and output of any length. The contracts say that each result is the one of the definition in `specs`.
+
+#![targets("x86_64-linux")]
+#![total]
+
+mod bytes;
+mod chunk;
+mod hash;
+mod hasher;
+mod lanes;
+mod mix;
+mod node;
+mod one;
+mod output;
+mod stack;
+mod wide;
+
+pub use hash::{Hash, HashText, HexError};
+pub use hasher::{Hasher, derive_key, hash, keyed_hash};
+pub use output::OutputReader;
+
+/// The number of bytes in a [`Hash`]
+pub const OUT_LEN: usize = 32;
+
+/// The number of bytes in a key
+pub const KEY_LEN: usize = 32;
+
+/// The number of bytes in a block
+pub const BLOCK_LEN: usize = 64;
+
+/// The number of bytes in a chunk
+pub const CHUNK_LEN: usize = 1024;

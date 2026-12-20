@@ -1,0 +1,162 @@
+-- Copyright 2026 The blake3-rattle Authors
+-- SPDX-License-Identifier: GPL-3.0-only
+
+-- Two arrays and a length, read as a stack.
+
+from Prim.Native.Nat use suc, zero, ℕ, ◌*◌, ◌+◌, ◌-◌, ◌<◌, ◌^◌, ◌≤◌
+from Rattle.blake3.crate.proofs.Pieces use got
+from Rattle.blake3.crate.proofs.Stack use few_entries, joined, low_height
+from Rattle.blake3.specs.Blake3 use Mode, chaining_value, parent
+from Rattle.blake3.specs.Incremental use Entry, Loose, Stands, Strict, entries, weight
+from native.List use get_elem?, get_or, get_or-set-ne, get_or-set_same, length, set
+from std.List use List, [], ◌∷◌
+from std.Logic use inl, inr, ◌⊎◌, ◌≢◌
+from std.Option use some
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+pub length-entries : (cvs : List (List ℕ)) (heights : List ℕ) (len : ℕ) → length (entries cvs heights len) ≡ len
+length-entries cvs heights zero = refl
+length-entries cvs heights (suc n) = ap suc (length-entries cvs heights n)
+
+-- What is written behind the stack doesn't change it.
+pub behind : (cvs : List (List ℕ)) (heights : List ℕ) (at : ℕ) (x : List ℕ) (y n : ℕ)
+    → n ≤ at
+    → entries (set cvs at x) (set heights at y) n ≡ entries cvs heights n
+behind cvs heights at x y zero below = refl
+behind cvs heights at x y (suc n) below = λ i.
+    (get_or-set-ne heights at n y 0 (λ same. absurd (omega (same, below))) i,
+    get_or-set-ne cvs at n x [] (λ same. absurd (omega (same, below))) i)
+    ∷ behind cvs heights at x y n omega i
+
+pub pushed : (cvs : List (List ℕ)) (heights : List ℕ) (x : List ℕ) (y n next : ℕ)
+    → n < length cvs
+    → n < length heights
+    → next ≡ suc n
+    → entries (set cvs n x) (set heights n y) next ≡ (y, x) ∷ entries cvs heights n
+pushed cvs heights x y n next room room_2 is =
+    ap (entries (set cvs n x) (set heights n y)) is
+    ∙ λ i. (get_or-set_same heights n y 0 room_2 i, get_or-set_same cvs n x [] room i)
+      ∷ behind cvs heights n x y n omega i
+
+pub entry_at : (cvs : List (List ℕ)) (heights : List ℕ) (len skip : ℕ)
+    → skip < len
+    → get_or (entries cvs heights len) skip (0, [])
+      ≡ (get_or heights (len - 1 - skip) 0, get_or cvs (len - 1 - skip) [])
+entry_at cvs heights zero skip below = absurd omega
+entry_at cvs heights (suc n) zero below =
+    let here : n ≡ suc n - 1 - 0 = omega in
+    λ i. (get_or heights (here i) 0, get_or cvs (here i) [])
+entry_at cvs heights (suc n) (suc skip) below =
+    let here : n - 1 - skip ≡ suc n - 1 - suc skip = omega in
+    entry_at cvs heights n skip omega ∙ λ i. (get_or heights (here i) 0, get_or cvs (here i) [])
+
+-- ---- Joining
+
+-- The topmost two, which are as high, and those below them, before and after they are joined
+pub record Join (cvs : List (List ℕ)) (heights : List ℕ) (len : ℕ) (cv left right : List ℕ) (height : ℕ) : Type 0 where
+  pub rest : List Entry
+  pub before : entries cvs heights len ≡ (height, right) ∷ (height, left) ∷ rest
+  pub after : entries (set cvs (len - 2) cv) (set heights (len - 2) (height + 1)) (len - 1) ≡ (suc height, cv) ∷ rest
+
+pub join_of : (cvs : List (List ℕ)) (heights : List ℕ) (len : ℕ) (cv left right : List ℕ) (height height_2 : ℕ)
+    → 1 < len
+    → len ≤ length cvs
+    → len ≤ length heights
+    → get_elem? heights (len - 2) ≡ some height
+    → get_elem? heights (len - 1) ≡ some height_2
+    → height ≡ height_2
+    → get_elem? cvs (len - 2) ≡ some left
+    → get_elem? cvs (len - 1) ≡ some right
+    → Join cvs heights len cv left right height
+join_of cvs heights zero cv left right height height_2 more _ _ _ _ _ _ _ = absurd omega
+join_of cvs heights (suc zero) cv left right height height_2 more _ _ _ _ _ _ _ = absurd omega
+join_of cvs heights (suc (suc m)) cv left right height height_2 more room room_2 is_low is_high same is_left is_right =
+    let low : suc (suc m) - 2 ≡ m = omega in
+    let high : suc (suc m) - 1 ≡ suc m = omega in
+    let next : height + 1 ≡ suc height = omega in
+    let h_low = got heights 0 (suc (suc m) - 2) height omega is_low in
+    let h_high = got heights 0 (suc (suc m) - 1) height_2 omega is_high in
+    let c_low = got cvs [] (suc (suc m) - 2) left omega is_left in
+    let c_high = got cvs [] (suc (suc m) - 1) right omega is_right in
+    record {
+      rest = entries cvs heights m;
+      before = λ i.
+        ((ap (λ n. get_or heights n 0) (sym high) ∙ h_high ∙ sym same) i,
+        (ap (λ n. get_or cvs n []) (sym high) ∙ c_high) i)
+        ∷ ((ap (λ n. get_or heights n 0) (sym low) ∙ h_low) i, (ap (λ n. get_or cvs n []) (sym low) ∙ c_low) i)
+        ∷ entries cvs heights m;
+      after =
+        (λ i. entries (set cvs (low i) cv) (set heights (low i) (next i)) (high i))
+        ∙ pushed cvs heights cv (suc height) m (suc m) omega omega refl;
+    }
+
+pub same_weight : {cvs : List (List ℕ)} {heights : List ℕ} {len : ℕ} {cv left right : List ℕ} {height : ℕ}
+    → (it : Join cvs heights len cv left right height)
+    → weight (entries (set cvs (len - 2) cv) (set heights (len - 2) (height + 1)) (len - 1))
+      ≡ weight (entries cvs heights len)
+same_weight {height = height} it =
+    ap weight it.after ∙ (let sum : weight it.rest + 2 ^ suc height
+      ≡ weight it.rest + 2 ^ height + 2 ^ height = omega in sum)
+    ∙ ap weight (sym it.before)
+
+pub still_loose : {cvs : List (List ℕ)} {heights : List ℕ} {len : ℕ} {cv left right : List ℕ} {height : ℕ}
+    → (it : Join cvs heights len cv left right height)
+    → Loose (entries cvs heights len)
+    → Loose (entries (set cvs (len - 2) cv) (set heights (len - 2) (height + 1)) (len - 1))
+still_loose it loose = subst Loose (sym it.after) (subst Loose it.before loose).1
+
+pub still_stands : {cvs : List (List ℕ)} {heights : List ℕ} {len : ℕ} {cv left right : List ℕ} {height : ℕ}
+    → (it : Join cvs heights len cv left right height)
+    → (mode : Mode) (message : List ℕ)
+    → cv ≡ chaining_value (parent mode left right)
+    → 1024 * weight (entries cvs heights len) ≤ length message
+    → length message < 2 ^ 64
+    → Stands mode message (entries cvs heights len)
+    → Stands mode message (entries (set cvs (len - 2) cv) (set heights (len - 2) (height + 1)) (len - 1))
+still_stands {left = left} {right = right} {height = height} it mode message is fits few stands =
+    subst (Stands mode message) (sym it.after)
+      (subst (λ x. Stands mode message ((suc height, x) ∷ it.rest)) (sym is)
+        (joined mode message height left right it.rest
+          (subst (λ s. 1024 * weight s ≤ length message) it.before fits) few
+          (subst (Stands mode message) it.before stands)))
+
+-- So many chunks have no node as high as 2 ^ 8.
+pub low_enough : {cvs : List (List ℕ)} {heights : List ℕ} {len : ℕ} {cv left right : List ℕ} {height : ℕ}
+    → Join cvs heights len cv left right height
+    → weight (entries cvs heights len) ≤ 2 ^ 54
+    → height + 1 < 2 ^ 8
+low_enough {height = height} it few =
+    let part : 2 ^ height ≤ 2 ^ 54 = omega (ap weight it.before, few) in
+    omega (low_height height 55 omega)
+
+-- The topmost two aren't as high, or there is only one.
+pub settled : (cvs : List (List ℕ)) (heights : List ℕ) (len : ℕ)
+    → (len ≤ 1) ⊎ (get_or heights (len - 2) 0 ≢ get_or heights (len - 1) 0)
+    → Loose (entries cvs heights len)
+    → Strict 0 (entries cvs heights len)
+settled cvs heights zero done loose = loose
+settled cvs heights (suc zero) done loose = (omega, loose)
+settled cvs heights (suc (suc m)) done (first, others) =
+    elim done [
+      | inl few ↦ absurd (omega only (few))
+      | inr apart ↦
+        let low : suc (suc m) - 2 ≡ m = omega in
+        let high : suc (suc m) - 1 ≡ suc m = omega in
+        let less : get_or heights (suc m) 0 < get_or heights m 0 =
+          let cases : (get_or heights (suc m) 0 < get_or heights m 0) ⊎ (get_or heights m 0 ≡ get_or heights (suc m) 0)
+            = omega in
+          elim cases [
+            | inl below ↦ below
+            | inr same ↦
+              absurd
+                (apart
+                  (ap (λ n. get_or heights n 0) low ∙ same ∙ ap (λ n. get_or heights n 0) (sym high)))
+          ] in
+        (omega, (less, others))
+    ]
+
+-- A settled stack of so many chunks has room for two more.
+pub room_left : (stack : List Entry) → weight stack ≤ 2 ^ 54 → Strict 0 stack → length stack < 55
+room_left stack few strict =
+    let some_left = few_entries 0 stack strict in
+    low_height (length stack) 55 omega

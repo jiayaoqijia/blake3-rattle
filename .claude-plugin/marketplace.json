@@ -1,0 +1,15 @@
+{
+  "name": "blake3-rattle",
+  "owner": {
+    "name": "jiayaoqijia",
+    "url": "https://github.com/jiayaoqijia"
+  },
+  "description": "Use blake3-rattle, BLAKE3 (the crate blake3 1.8.9) with proofs, for Rattle.",
+  "plugins": [
+    {
+      "name": "blake3-rattle",
+      "source": "./",
+      "description": "Use blake3-rattle, BLAKE3 (the crate blake3 1.8.9) with proofs, for Rattle."
+    }
+  ]
+}

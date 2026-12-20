@@ -1,0 +1,290 @@
+-- Copyright 2026 The blake3-rattle Authors
+-- SPDX-License-Identifier: GPL-3.0-only
+
+-- BLAKE3, as its authors define it: J. O'Connor, J.-P. Aumasson, S. Neves, Z. Wilcox-O'Hearn, "BLAKE3: one function,
+-- fast everywhere", whose sections are named below. A word is a number below 2 ^ 32, and a text is a list of bytes.
+--
+-- This file is all that a reader has to compare with the paper.
+
+from Prim.Native.Nat use bit_or, bit_xor, suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌^◌
+from Rattle.core.specs.Numbers.Bits use little_endian, of_little_endian
+from native.Bool use leb
+from native.List use drop, get_or, length, take
+from std.Bool use cond
+from std.List use List, [], ◌++◌, ◌∷◌
+
+-- ---- Words
+
+abbrev pub add : ℕ → ℕ → ℕ
+add x y = (x + y) % 2 ^ 32
+
+-- Moves the bits of `x` down by `n` places. Those that fall out come in again above.
+abbrev pub rotate_right : (n x : ℕ) → ℕ
+rotate_right n x = (x * 2 ^ (32 - n) + x / 2 ^ n) % 2 ^ 32
+
+abbrev pub iv : List ℕ
+iv =
+    [ 0x6a09e667, 0xbb67ae85, 0x3c6ef372, 0xa54ff53a, 0x510e527f, 0x9b05688c, 0x1f83d9ab, 0x5be0cd19 ]
+
+-- The word that 4 bytes make, from `at` on. Bytes past the end of the text count as 0, which is the padding.
+unfoldable pub word : (at : ℕ) (bytes : List ℕ) → ℕ
+word at bytes = of_little_endian (take 4 (drop at bytes))
+
+-- Eight words: a key, or a chaining value
+abbrev pub eight_words : (bytes : List ℕ) → List ℕ
+eight_words bytes =
+    word 0 bytes ∷ word 4 bytes ∷ word 8 bytes ∷ word 12 bytes
+    ∷ word 16 bytes ∷ word 20 bytes ∷ word 24 bytes ∷ word 28 bytes ∷ []
+
+-- Sixteen words: a block of the message, or a state of the compression function
+pub record Sixteen (A : Type 0) : Type 0 where
+  pub w0 : A
+  pub w1 : A
+  pub w2 : A
+  pub w3 : A
+  pub w4 : A
+  pub w5 : A
+  pub w6 : A
+  pub w7 : A
+  pub w8 : A
+  pub w9 : A
+  pub w10 : A
+  pub w11 : A
+  pub w12 : A
+  pub w13 : A
+  pub w14 : A
+  pub w15 : A
+
+abbrev pub Words : Type 0
+Words = Sixteen ℕ
+
+-- The block of 64 bytes from `at` on
+abbrev pub block : (at : ℕ) (bytes : List ℕ) → Words
+block at bytes = record {
+  w0 = word at bytes; w1 = word (at + 4) bytes; w2 = word (at + 8) bytes; w3 = word (at + 12) bytes;
+  w4 = word (at + 16) bytes; w5 = word (at + 20) bytes; w6 = word (at + 24) bytes; w7 = word (at + 28) bytes;
+  w8 = word (at + 32) bytes; w9 = word (at + 36) bytes; w10 = word (at + 40) bytes; w11 = word (at + 44) bytes;
+  w12 = word (at + 48) bytes; w13 = word (at + 52) bytes; w14 = word (at + 56) bytes; w15 = word (at + 60) bytes;
+}
+
+-- ---- The compression function (section 2.2)
+
+unfoldable pub g : (a b c d x y : ℕ) → ℕ × ℕ × ℕ × ℕ
+g a b c d x y =
+    let a1 : ℕ = add (add a b) x in
+    let d1 : ℕ = rotate_right 16 (bit_xor d a1) in
+    let c1 : ℕ = add c d1 in
+    let b1 : ℕ = rotate_right 12 (bit_xor b c1) in
+    let a2 : ℕ = add (add a1 b1) y in
+    let d2 : ℕ = rotate_right 8 (bit_xor d1 a2) in
+    let c2 : ℕ = add c1 d2 in
+    let b2 : ℕ = rotate_right 7 (bit_xor b1 c2) in
+    (a2, b2, c2, d2)
+
+-- G on the four columns, and then on the four diagonals
+unfoldable pub round : (v m : Words) → Words
+round v m =
+    let (a0, a4, a8, a12) = g v.w0 v.w4 v.w8 v.w12 m.w0 m.w1 in
+    let (a1, a5, a9, a13) = g v.w1 v.w5 v.w9 v.w13 m.w2 m.w3 in
+    let (a2, a6, a10, a14) = g v.w2 v.w6 v.w10 v.w14 m.w4 m.w5 in
+    let (a3, a7, a11, a15) = g v.w3 v.w7 v.w11 v.w15 m.w6 m.w7 in
+    let (b0, b5, b10, b15) = g a0 a5 a10 a15 m.w8 m.w9 in
+    let (b1, b6, b11, b12) = g a1 a6 a11 a12 m.w10 m.w11 in
+    let (b2, b7, b8, b13) = g a2 a7 a8 a13 m.w12 m.w13 in
+    let (b3, b4, b9, b14) = g a3 a4 a9 a14 m.w14 m.w15 in
+    record {
+      w0 = b0; w1 = b1; w2 = b2; w3 = b3;
+      w4 = b4; w5 = b5; w6 = b6; w7 = b7;
+      w8 = b8; w9 = b9; w10 = b10; w11 = b11;
+      w12 = b12; w13 = b13; w14 = b14; w15 = b15;
+    }
+
+abbrev pub permute : Words → Words
+permute m = record {
+  w0 = m.w2; w1 = m.w6; w2 = m.w3; w3 = m.w10;
+  w4 = m.w7; w5 = m.w0; w6 = m.w4; w7 = m.w13;
+  w8 = m.w1; w9 = m.w11; w10 = m.w12; w11 = m.w5;
+  w12 = m.w9; w13 = m.w14; w14 = m.w15; w15 = m.w8;
+}
+
+unfoldable pub rounds : (count : ℕ) (v m : Words) → Words
+rounds zero v m = v
+rounds (suc n) v m = rounds n (round v m) (permute m)
+
+-- What the function takes: a chaining value `h`, a block `m` of which `b` bytes count, a counter `t` and flags `d`
+pub record Node : Type 0 where
+  pub h : List ℕ
+  pub m : Words
+  pub t : ℕ
+  pub b : ℕ
+  pub d : ℕ
+
+abbrev pub start : Node → Words
+start node = record {
+  w0 = get_or node.h 0 0; w1 = get_or node.h 1 0; w2 = get_or node.h 2 0; w3 = get_or node.h 3 0;
+  w4 = get_or node.h 4 0; w5 = get_or node.h 5 0; w6 = get_or node.h 6 0; w7 = get_or node.h 7 0;
+  w8 = 0x6a09e667; w9 = 0xbb67ae85; w10 = 0x3c6ef372; w11 = 0xa54ff53a;
+  w12 = node.t % 2 ^ 32; w13 = node.t / 2 ^ 32 % 2 ^ 32; w14 = node.b; w15 = node.d;
+}
+
+abbrev pub finish : (h : List ℕ) (v : Words) → Words
+finish h v = record {
+  w0 = bit_xor v.w0 v.w8; w1 = bit_xor v.w1 v.w9; w2 = bit_xor v.w2 v.w10; w3 = bit_xor v.w3 v.w11;
+  w4 = bit_xor v.w4 v.w12; w5 = bit_xor v.w5 v.w13; w6 = bit_xor v.w6 v.w14; w7 = bit_xor v.w7 v.w15;
+  w8 = bit_xor v.w8 (get_or h 0 0); w9 = bit_xor v.w9 (get_or h 1 0);
+  w10 = bit_xor v.w10 (get_or h 2 0); w11 = bit_xor v.w11 (get_or h 3 0);
+  w12 = bit_xor v.w12 (get_or h 4 0); w13 = bit_xor v.w13 (get_or h 5 0);
+  w14 = bit_xor v.w14 (get_or h 6 0); w15 = bit_xor v.w15 (get_or h 7 0);
+}
+
+unfoldable pub compress : Node → Words
+compress node = finish node.h (rounds 7 (start node) node.m)
+
+-- The first 8 of the 16 words
+abbrev pub first_half : Words → List ℕ
+first_half v = v.w0 ∷ v.w1 ∷ v.w2 ∷ v.w3 ∷ v.w4 ∷ v.w5 ∷ v.w6 ∷ v.w7 ∷ []
+
+abbrev pub chaining_value : Node → List ℕ
+chaining_value node = first_half (compress node)
+
+-- ---- Flags and modes (sections 2.2 and 2.3)
+
+abbrev pub chunk_start : ℕ
+chunk_start = 1
+
+abbrev pub chunk_end : ℕ
+chunk_end = 2
+
+abbrev pub parent_flag : ℕ
+parent_flag = 4
+
+abbrev pub root_flag : ℕ
+root_flag = 8
+
+abbrev pub keyed_hash_flag : ℕ
+keyed_hash_flag = 16
+
+abbrev pub derive_key_context : ℕ
+derive_key_context = 32
+
+abbrev pub derive_key_material : ℕ
+derive_key_material = 64
+
+-- The key words and the flag that each compression of a mode gets
+pub record Mode : Type 0 where
+  pub key : List ℕ
+  pub flags : ℕ
+
+abbrev pub hashing : Mode
+hashing = record { key = iv; flags = 0 }
+
+-- ---- Chunks (section 2.4)
+
+-- The first block of a chunk has a flag.
+abbrev pub opening : (mode : Mode) (n : ℕ) → ℕ
+opening mode zero = bit_or mode.flags chunk_start
+opening mode (suc _) = mode.flags
+
+-- The chaining value after the first `n` blocks of the chunk with the number `t`. They are whole, and not its last.
+unfoldable pub chain : (mode : Mode) (t : ℕ) (chunk : List ℕ) (n : ℕ) → List ℕ
+chain mode t chunk zero = mode.key
+chain mode t chunk (suc n) =
+    chaining_value
+      (record { h = chain mode t chunk n; m = block (64 * n) chunk; t = t; b = 64; d = opening mode n })
+
+-- Its last block, with what is left of it. Only the empty text has a block of 0 bytes.
+unfoldable pub chunk_node : (mode : Mode) (t : ℕ) (chunk : List ℕ) → Node
+chunk_node mode t chunk =
+    let n : ℕ = (length chunk - 1) / 64 in
+    record {
+      h = chain mode t chunk n;
+      m = block (64 * n) chunk;
+      t = t;
+      b = length chunk - 64 * n;
+      d = bit_or (opening mode n) chunk_end;
+    }
+
+-- ---- The tree (sections 2.1 and 2.5)
+
+abbrev pub both : (left right : List ℕ) → Words
+both l r = record {
+  w0 = get_or l 0 0; w1 = get_or l 1 0; w2 = get_or l 2 0; w3 = get_or l 3 0;
+  w4 = get_or l 4 0; w5 = get_or l 5 0; w6 = get_or l 6 0; w7 = get_or l 7 0;
+  w8 = get_or r 0 0; w9 = get_or r 1 0; w10 = get_or r 2 0; w11 = get_or r 3 0;
+  w12 = get_or r 4 0; w13 = get_or r 5 0; w14 = get_or r 6 0; w15 = get_or r 7 0;
+}
+
+-- The node above two others, of which it takes the chaining values
+abbrev pub parent : (mode : Mode) (left right : List ℕ) → Node
+parent mode left right =
+    record { h = mode.key; m = both left right; t = 0; b = 64; d = bit_or mode.flags parent_flag }
+
+-- The bytes of 2 ^ height chunks
+abbrev pub span : (height : ℕ) → ℕ
+span height = 1024 * 2 ^ height
+
+-- The top node for `bytes`, which are at most 2 ^ height chunks, the first of them with the number `first`. A text
+-- that is longer than 2 ^ n chunks, but not longer than twice as many, has 2 ^ n chunks on the left. So the left side
+-- has as many as it can, if it has to be a power of 2 and to leave something for the right side.
+unfoldable pub subtree : (height : ℕ) (mode : Mode) (first : ℕ) (bytes : List ℕ) → Node
+subtree zero mode first bytes = chunk_node mode first bytes
+subtree (suc n) mode first bytes =
+    cond (leb (length bytes) (span n))
+      (subtree n mode first bytes)
+      (parent mode
+        (chaining_value (subtree n mode first (take (span n) bytes)))
+        (chaining_value (subtree n mode (first + 2 ^ n) (drop (span n) bytes))))
+
+-- 2 ^ 54 chunks are 2 ^ 64 bytes.
+abbrev pub node : (mode : Mode) (first : ℕ) (bytes : List ℕ) → Node
+node mode first bytes = subtree 54 mode first bytes
+
+-- The root
+abbrev pub root : (mode : Mode) (message : List ℕ) → Node
+root mode message = node mode 0 message
+
+-- ---- The output (section 2.6)
+
+unfoldable pub serialize : Words → List ℕ
+serialize v =
+    little_endian 4 v.w0 ++ little_endian 4 v.w1 ++ little_endian 4 v.w2 ++ little_endian 4 v.w3
+    ++ little_endian 4 v.w4 ++ little_endian 4 v.w5 ++ little_endian 4 v.w6 ++ little_endian 4 v.w7
+    ++ little_endian 4 v.w8 ++ little_endian 4 v.w9 ++ little_endian 4 v.w10 ++ little_endian 4 v.w11
+    ++ little_endian 4 v.w12 ++ little_endian 4 v.w13 ++ little_endian 4 v.w14 ++ little_endian 4 v.w15
+
+-- Blocks of 64 bytes, one after the other: the root is compressed again for each, with its number as the counter.
+abbrev pub output_block : (top : Node) (number : ℕ) → List ℕ
+output_block top number = serialize (compress (record top { t = number; d = bit_or top.d root_flag }))
+
+abbrev pub output_byte : (top : Node) (position : ℕ) → ℕ
+output_byte top position = get_or (output_block top (position / 64)) (position % 64) 0
+
+-- `count` bytes of the output, from `position` on
+unfoldable pub output : (top : Node) (position count : ℕ) → List ℕ
+output top position zero = []
+output top position (suc n) = output_byte top position ∷ output top (suc position) n
+
+-- ---- The three functions
+
+abbrev pub digest : (mode : Mode) (message : List ℕ) → List ℕ
+digest mode message = output (root mode message) 0 32
+
+abbrev pub keyed : (key : List ℕ) → Mode
+keyed key = record { key = eight_words key; flags = keyed_hash_flag }
+
+-- The key is the digest of the context, in a mode of its own.
+abbrev pub deriving_key : (context : List ℕ) → Mode
+deriving_key context =
+    record {
+      key = eight_words (digest (record { key = iv; flags = derive_key_context }) context);
+      flags = derive_key_material;
+    }
+
+abbrev pub hash : (message : List ℕ) → List ℕ
+hash message = digest hashing message
+
+abbrev pub keyed_hash : (key message : List ℕ) → List ℕ
+keyed_hash key message = digest (keyed key) message
+
+abbrev pub derive_key : (context material : List ℕ) → List ℕ
+derive_key context material = digest (deriving_key context) material

@@ -1,0 +1,15 @@
+-- Copyright 2026 The blake3-rattle Authors
+-- SPDX-License-Identifier: GPL-3.0-only
+
+-- `Blake3` is the definition. `Incremental` is a hasher that gets its message in pieces, and `Hex` has digests as text.
+-- `Internal` is for the steps of this crate only. `Lemmas` has facts for callers, who import it by its name.
+
+pub mod Blake3
+pub mod Incremental
+pub mod Hex
+pub mod Internal
+pub mod Lemmas
+pub from Blake3 use *
+pub from Incremental use *
+pub from Hex use *
+pub from Internal use *

@@ -1,0 +1,18 @@
+# The same benchmark, with the Rust crate.
+[package]
+name = "bench-rust"
+version = "0.1.0"
+edition = "2021"
+license = "GPL-3.0-only"
+publish = false
+
+[dependencies]
+blake3 = "=1.8.9"
+
+[features]
+# The crate without its assembly and C code: only its Rust code with intrinsics.
+pure = ["blake3/pure"]
+
+[profile.release]
+lto = true
+codegen-units = 1

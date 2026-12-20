@@ -1,0 +1,164 @@
+-- Copyright 2026 The blake3-rattle Authors
+-- SPDX-License-Identifier: GPL-3.0-only
+
+-- What goes into 8 compressions at once, and what comes out.
+
+from Prim.Native.Nat use bit_or, suc, ℕ, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌≤◌
+from Rattle.blake3.crate.proofs.Bytes use paste-more
+from Rattle.blake3.crate.proofs.Output use whole_block
+from Rattle.blake3.specs.Blake3 use
+    Mode, Node, block, chain, chunk_node, opening, output, output_block
+from Rattle.blake3.specs.Lemmas use length-output, output-add
+from Rattle.blake3.specs.Internal use Placed, paste
+from native.List use
+    drop, drop-drop, get_or, get_or-replicate, get_or-set-ne, get_or-set_same, length, length-append,
+    length-take_of_le, replicate, set, take, take-append-drop
+from std.List use List, [], append_assoc, ◌++◌
+from std.Logic use inl, inr, ◌⊎◌
+from std.Path use ap, sym, ◌∙◌, ◌≡◌
+
+-- ---- Places of the lanes
+
+-- After the first `k` places are set
+abbrev pub SetUp : (from step k : ℕ) (place : List ℕ) → Type 0
+SetUp from step k place =
+    (0 < k)
+    × ((j : ℕ) → j < k → get_or place j 0 ≡ from + step * j)
+    × ((j : ℕ) → k ≤ j → j < 8 → get_or place j 0 ≡ from)
+
+pub one_place : (from step : ℕ) → SetUp from step 1 (replicate 8 from)
+one_place from step =
+    (omega,
+    (λ j below.
+      let none : j ≡ 0 = omega in
+      get_or-replicate from 0 8 omega ∙ omega ∙ ap (λ n. from + step * n) (sym none)),
+    λ j _ below. get_or-replicate from 0 8 below)
+
+pub next_place : (from step k next : ℕ) (place : List ℕ)
+    → length place ≡ 8
+    → k < 8
+    → next ≡ suc k
+    → SetUp from step k place
+    → SetUp from step next (set place k (from + step * k))
+next_place from step k next place eight below is so_far =
+    let v : ℕ = from + step * k in
+    (omega,
+    (λ j before.
+      let cases : (j ≡ k) ⊎ (j < k) = omega in
+      elim cases [
+        | inl same ↦
+          ap (λ n. get_or (set place k v) n 0) same ∙ get_or-set_same place k v 0 (omega (eight, below))
+          ∙ ap (λ n. from + step * n) (sym same)
+        | inr earlier ↦
+          get_or-set-ne place k j v 0 (λ same. absurd (omega (same, earlier))) ∙ so_far.1 j earlier
+      ]),
+    λ j after inside.
+      get_or-set-ne place k j v 0 (λ same. absurd (omega (same, after, is))) ∙ so_far.2 j omega inside)
+
+-- Each lane is at the place of one that counts.
+pub all_places : (from step count k : ℕ) (place : List ℕ)
+    → 0 < count
+    → count ≤ k
+    → (1 < k → k ≤ count)
+    → SetUp from step k place
+    → (lane : ℕ)
+    → lane < 8
+    → (j : ℕ) × (j < count) × (get_or place lane 0 ≡ from + step * j)
+all_places from step count k place some done within so_far lane below =
+    let cases : (lane < count) ⊎ (count ≤ lane) = omega in
+    elim cases [
+      | inl used ↦ (lane, used, so_far.1 lane omega)
+      | inr idle ↦
+        let here : k ≤ lane =
+          let sizes : (1 < k) ⊎ (k ≤ 1) = omega in
+          elim sizes [ inl more ↦ omega (within more, idle) | inr one ↦ omega (one, idle, some) ] in
+        (0, some, so_far.2 lane here below ∙ omega)
+    ]
+
+-- ---- Chaining values in a row
+
+pub place_one : (at k next : ℕ) (value : ℕ → List ℕ) (x : List ℕ) (old now : List (List ℕ))
+    → at + k < length now
+    → next ≡ suc k
+    → x ≡ value k
+    → Placed at k value old now
+    → Placed at next value old (set now (at + k) x)
+place_one at k next value x old now inside is is_x so_far = record {
+  within = λ j below.
+    let cases : (j ≡ k) ⊎ (j < k) = omega in
+    elim cases [
+      | inl same ↦
+        ap (λ n. get_or (set now (at + k) x) (at + n) []) same ∙ get_or-set_same now (at + k) x [] inside ∙ is_x
+        ∙ ap value (sym same)
+      | inr earlier ↦
+        get_or-set-ne now (at + k) (at + j) x [] (λ same. absurd (omega (same, earlier))) ∙ so_far.within j earlier
+    ];
+  others = λ i outside.
+    get_or-set-ne now (at + k) i x []
+      (λ same. elim outside [ inl before ↦ absurd (omega (same, before)) | inr after ↦
+        absurd (omega (same, after, is)) ])
+    ∙ so_far.others i
+        (elim outside [ inl before ↦ inl before | inr after ↦ inr (omega (after, is)) ]);
+}
+
+pub same_values : (at count : ℕ) (value other : ℕ → List ℕ) (old new now : List (List ℕ))
+    → now ≡ new
+    → ((k : ℕ) → k < count → value k ≡ other k)
+    → Placed at count value old new
+    → Placed at count other old now
+same_values at count value other old new now is same placed = record {
+  within = λ k below. ap (λ it. get_or it (at + k) []) is ∙ placed.within k below ∙ same k below;
+  others = λ i outside. ap (λ it. get_or it i []) is ∙ placed.others i outside;
+}
+
+-- A chunk with all its bytes
+pub full_chunk : (mode : Mode) (t : ℕ) (bytes : List ℕ)
+    → length bytes ≡ 1024
+    → record { h = chain mode t bytes 15; m = block 960 bytes; t = t; b = 64; d = bit_or mode.flags 2 }
+      ≡ chunk_node mode t bytes
+unfolding chunk_node
+full_chunk mode t bytes full =
+    let count : 15 ≡ (length bytes - 1) / 64 = omega in
+    let left : 64 ≡ length bytes - 64 * 15 = omega in
+    (λ i. record {
+      h = chain mode t bytes 15; m = block (64 * 15) bytes; t = t; b = left i; d = bit_or (opening mode 15) 2;
+    })
+    ∙ λ i. record {
+      h = chain mode t bytes (count i);
+      m = block (64 * count i) bytes;
+      t = t;
+      b = length bytes - 64 * count i;
+      d = bit_or (opening mode (count i)) 2;
+    }
+
+-- ---- Bytes in a row
+
+-- One more block of the output, whose bytes come in two rows
+pub next_block : (top : Node) (first k next at : ℕ) (old one two three a b : List ℕ)
+    → at + 64 * k + 64 ≤ length old
+    → next ≡ suc k
+    → length a ≡ 32
+    → length b ≡ 32
+    → a ++ b ≡ output_block top (first + k)
+    → one ≡ paste at old (output top (64 * first) (64 * k))
+    → two ≡ paste (at + 64 * k) one a
+    → three ≡ paste (at + 64 * k + 32) two b
+    → three ≡ paste at old (output top (64 * first) (64 * next))
+next_block top first k next at old one two three a b fits is_next long_a long_b block is_one is_two is_three =
+    let done : List ℕ = output top (64 * first) (64 * k) in
+    let size : length done ≡ 64 * k = length-output top (64 * first) (64 * k) in
+    let here : 64 * (first + k) ≡ 64 * first + 64 * k = omega in
+    let more : 64 * k + 64 ≡ 64 * next = omega in
+    let second : two ≡ paste at old (done ++ a) =
+      paste-more at (at + 64 * k) old done a two (omega (size, long_a, fits)) (omega size)
+        (is_two ∙ ap (λ it. paste (at + 64 * k) it a) is_one) in
+    let size_2 : length (done ++ a) ≡ 64 * k + 32 = length-append done a ∙ omega (size, long_a) in
+    let third : three ≡ paste at old ((done ++ a) ++ b) =
+      paste-more at (at + 64 * k + 32) old (done ++ a) b three (omega (size_2, long_b, fits)) (omega size_2)
+        (is_three ∙ ap (λ it. paste (at + 64 * k + 32) it b) second) in
+    let bytes : (done ++ a) ++ b ≡ output top (64 * first) (64 * next) =
+      append_assoc done a b
+      ∙ ap (λ it. done ++ it) (block ∙ sym (whole_block top (first + k)) ∙ ap (λ p. output top p 64) here)
+      ∙ sym (output-add top (64 * first) (64 * k) 64)
+      ∙ ap (output top (64 * first)) more in
+    third ∙ ap (paste at old) bytes

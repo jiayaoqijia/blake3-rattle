@@ -1,0 +1,284 @@
+// Copyright 2026 The blake3-rattle Authors
+// SPDX-License-Identifier: GPL-3.0-only
+
+//! Whole messages, at once and in pieces.
+
+use crate::bytes::put;
+use crate::chunk::chunk;
+use crate::hash::Hash;
+use crate::node::{CONTEXT, IV, KEYED, MATERIAL, Mode, Node, key_words, parent};
+use crate::output::OutputReader;
+use crate::stack::Stack;
+use crate::wide::halves;
+use std::fmt;
+use std::marker::Model;
+
+ghost { from Rattle.core.specs.Traits.Clone use Equal, always };
+
+/// A message that is being hashed, in one of the three modes. A contract sees it as a `specs.Hasher`, and
+/// `specs.After mode message hasher` says that it has got this message.
+#[derive(Drop)]
+pub struct Hasher {
+    mode: Mode,
+    stack: Stack,
+    /// How many chunks are in the stack
+    chunks: u64,
+    /// The bytes after them. What follows the first `kept` has no meaning.
+    buffer: [u8; 1024],
+    kept: usize,
+    ghost fits: { kept ≤ 1024 },
+    ghost sound: { specs.Sound stack chunks kept },
+}
+
+impl Model for Hasher {
+    ghost Value = { specs.Hasher };
+    ghost Hasher = {
+        λ mode stack chunks buffer kept. record {
+            mode = mode; stack = stack; chunks = chunks; kept = take kept buffer;
+        }
+    };
+}
+
+/// The root of a whole message.
+fn root(mode: &Mode, input: &[u8]) -> Node
+    ensures { result ≡ specs.root mode.now input.now }
+{
+    if input.len() <= 1024 {
+        return chunk(mode, 0, input);
+    }
+    if input.len() <= 131072 {
+        let (left, right) = halves(mode, 0, input);
+        return parent(mode, &left, &right);
+    }
+    let mut hasher = Hasher::with(*mode);
+    hasher.absorb(input);
+    hasher.top()
+}
+
+/// The digest of `input`.
+pub fn hash(input: &[u8]) -> Hash
+    ensures { result ≡ specs.hash input.now }
+{
+    Hash::from_bytes(root(&Mode { key: IV, flags: 0 }, input).digest())
+}
+
+/// The digest of `input` under a key.
+pub fn keyed_hash(key: &[u8; 32], input: &[u8]) -> Hash
+    ensures { result ≡ specs.keyed_hash key.now input.now }
+{
+    Hash::from_bytes(root(&Mode { key: key_words(key), flags: KEYED }, input).digest())
+}
+
+/// The mode for the key material in this context.
+fn derived_mode(context: &str) -> Mode
+    ensures { result ≡ specs.deriving_key context.now }
+{
+    let key = root(&Mode { key: IV, flags: CONTEXT }, context.as_bytes()).digest();
+    Mode { key: key_words(&key), flags: MATERIAL }
+}
+
+/// A key of 32 bytes for this context. The context should be hardcoded, globally unique, and specific to one use.
+pub fn derive_key(context: &str, key_material: &[u8]) -> [u8; 32]
+    ensures { result ≡ specs.derive_key context.now key_material.now }
+{
+    root(&derived_mode(context), key_material).digest()
+}
+
+impl Hasher {
+    #[inline]
+    fn with(mode: Mode) -> Hasher
+        ensures { specs.After mode [] result }
+    {
+        Hasher { mode, stack: Stack::new(), chunks: 0, buffer: [0; 1024], kept: 0 }
+    }
+
+    /// A hasher for [`hash`].
+    pub fn new() -> Hasher
+        ensures { specs.After specs.hashing [] result }
+    {
+        Hasher::with(Mode { key: IV, flags: 0 })
+    }
+
+    /// A hasher for [`keyed_hash`].
+    pub fn new_keyed(key: &[u8; 32]) -> Hasher
+        ensures { specs.After (specs.keyed key.now) [] result }
+    {
+        Hasher::with(Mode { key: key_words(key), flags: KEYED })
+    }
+
+    /// A hasher for [`derive_key`]. It gets the key material.
+    pub fn new_derive_key(context: &str) -> Hasher
+        ensures { specs.After (specs.deriving_key context.now) [] result }
+    {
+        Hasher::with(derived_mode(context))
+    }
+
+    /// Forgets the message, but not the mode.
+    pub fn reset(&mut self) -> &mut Hasher
+        ensures message {
+            (mode : specs.Mode) (message : List ℕ) → specs.After mode message self.old → specs.After mode [] result.old
+        }
+        ensures returns { self.new ≡ result.new }
+    {
+        self.stack = Stack::new();
+        self.chunks = 0;
+        self.kept = 0;
+        self
+    }
+
+    /// Puts `input` behind what came before.
+    ///
+    /// # Panics
+    ///
+    /// If the message would have 2^64 bytes or more.
+    pub fn update(&mut self, input: &[u8]) -> &mut Hasher
+        panics_only_if { 2 ^ 64 ≤ specs.count self.old + length input.now }
+        ensures message {
+            (mode : specs.Mode) (message : List ℕ)
+            → specs.After mode message self.old
+            → specs.After mode (message ++ input.now) result.old
+        }
+        ensures returns { self.new ≡ result.new }
+    {
+        if input.len() as u64 > u64::MAX - self.count() {
+            panic!("the message is too long");
+        }
+        self.absorb(input);
+        self
+    }
+
+    fn absorb(&mut self, input: &[u8])
+        requires { specs.count self.old + length input.now < 2 ^ 64 }
+        ensures {
+            (mode : specs.Mode) (message : List ℕ)
+            → specs.After mode message self.old
+            → specs.After mode (message ++ input.now) self.new
+        }
+    {
+        let mut rest = input;
+        if self.kept > 0 {
+            let room = 1024 - self.kept;
+            if rest.len() <= room {
+                put(&mut self.buffer, self.kept, rest);
+                self.kept += rest.len();
+                return;
+            }
+            let (now, later) = rest.split_at(room);
+            put(&mut self.buffer, self.kept, now);
+            self.stack.push(0, chunk(&self.mode, self.chunks, &self.buffer).chaining_value());
+            self.chunks += 1;
+            self.kept = 0;
+            rest = later;
+        }
+        'subtrees: while rest.len() > 1024 {
+            self.stack.settle(&self.mode);
+            // As many chunks as there are, but no more than the topmost node has, and only a power of 2
+            let mut height = 7;
+            if self.stack.len() > 0 && self.stack.top_height() < 7 {
+                height = self.stack.top_height();
+            }
+            'smaller: while (1024usize << height) > rest.len() {
+                height -= 1;
+            }
+            let (now, later) = rest.split_at(1024usize << height);
+            if height == 0 {
+                self.stack.push(0, chunk(&self.mode, self.chunks, now).chaining_value());
+            } else {
+                // The two nodes stay apart until more bytes come, since the one above them may be the root.
+                let (left, right) = halves(&self.mode, self.chunks, now);
+                self.stack.push(height - 1, left);
+                self.stack.push(height - 1, right);
+            }
+            self.chunks += 1u64 << height;
+            rest = later;
+        }
+        if rest.len() > 0 {
+            self.stack.settle(&self.mode);
+            put(&mut self.buffer, 0, rest);
+            self.kept = rest.len();
+        }
+    }
+
+    /// The root of the tree for the message so far.
+    fn top(&self) -> Node
+        ensures {
+            (mode : specs.Mode) (message : List ℕ)
+            → specs.After mode message self.now
+            → result ≡ specs.root mode message
+        }
+    {
+        if self.stack.len() == 0 {
+            return chunk(&self.mode, 0, self.buffer.split_at(self.kept).0);
+        }
+        let mut skip = 0;
+        let mut cv = *self.stack.get(0);
+        if self.kept > 0 {
+            cv = chunk(&self.mode, self.chunks, self.buffer.split_at(self.kept).0).chaining_value();
+        } else {
+            skip = 1;
+        }
+        while skip + 1 < self.stack.len() {
+            cv = parent(&self.mode, self.stack.get(skip), &cv).chaining_value();
+            skip += 1;
+        }
+        parent(&self.mode, self.stack.get(skip), &cv)
+    }
+
+    /// The digest of the message so far. More can follow.
+    pub fn finalize(&self) -> Hash
+        ensures {
+            (mode : specs.Mode) (message : List ℕ)
+            → specs.After mode message self.now
+            → result ≡ specs.digest mode message
+        }
+    {
+        Hash::from_bytes(self.top().digest())
+    }
+
+    /// The output of any length for the message so far.
+    pub fn finalize_xof(&self) -> OutputReader
+        ensures {
+            (mode : specs.Mode) (message : List ℕ)
+            → specs.After mode message self.now
+            → result ≡ record { top = specs.root mode message; position = 0 }
+        }
+    {
+        OutputReader::new(self.top())
+    }
+
+    /// How many bytes the message has so far.
+    pub fn count(&self) -> u64
+        ensures count { result ≡ specs.count self.now }
+        ensures message {
+            (mode : specs.Mode) (message : List ℕ) → specs.After mode message self.now → result ≡ length message
+        }
+    {
+        1024 * self.chunks + self.kept as u64
+    }
+}
+
+impl Clone for Hasher {
+    ghost is_clone = { Equal };
+    ghost exact = { always };
+
+    #[inline]
+    fn clone(&self) -> Hasher {
+        Hasher { mode: self.mode, stack: self.stack, chunks: self.chunks, buffer: self.buffer, kept: self.kept }
+    }
+}
+
+impl Default for Hasher {
+    ghost is_default = { λ it. specs.After specs.hashing [] it };
+
+    #[inline]
+    fn default() -> Hasher {
+        Hasher::new()
+    }
+}
+
+/// Doesn't show anything of the message or the key.
+impl fmt::Debug for Hasher {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("Hasher { ... }")
+    }
+}

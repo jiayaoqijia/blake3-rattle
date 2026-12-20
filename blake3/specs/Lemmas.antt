@@ -1,0 +1,141 @@
+-- Copyright 2026 The hex-rattle Authors
+-- Copyright 2026 The blake3-rattle Authors
+-- SPDX-License-Identifier: GPL-3.0-only
+
+-- Facts about the definition, for proofs that use this crate.
+
+from Prim.Native.Nat use bit_or, suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌/◌, ◌<◌
+from Rattle.blake3.specs.Blake3 use
+    Mode, Node, Words, compress, digest, output, output_block, output_byte, root, root_flag, serialize
+from Rattle.blake3.specs.Hex use are_digits, bytes, digit, equal, from_hex, to_hex, value
+from Rattle.blake3.specs.Incremental use After, Hasher, count
+from Rattle.blake3.specs.Internal use row_bytes
+from Rattle.blake3.types use InvalidByte, InvalidLen
+from Rattle.core.specs.Lemmas.Traits.CmpLists use list_eq_itself, same_if_list_eq
+from Rattle.core.specs.Numbers.Bits use little_endian
+from Rattle.core.specs.Traits.Cmp use is_eq, nat_cmp
+from RattleGenerated.Prelude use Err, Ok
+from native.Bool use eqb, ltb
+from native.List use get_or, length
+from std.Bool use cond, true, ◌&&◌
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
+
+-- ---- A hasher
+
+-- It counts the bytes of its message, so a caller who knows the message knows when `update` can't panic.
+pub count_is : (mode : Mode) (message : List ℕ) (hasher : Hasher)
+    → After mode message hasher → count hasher ≡ length message
+count_is mode message hasher after = sym after.size
+
+-- ---- The output
+
+pub length-output : (top : Node) (position count : ℕ) → length (output top position count) ≡ count
+unfolding output
+length-output top position zero = refl
+length-output top position (suc n) = ap suc (length-output top (suc position) n)
+
+pub output-add : (top : Node) (position a b : ℕ)
+    → output top position (a + b) ≡ output top position a ++ output top (position + a) b
+unfolding output
+output-add top position zero b =
+    λ i. output top (none i) (all i)
+  where
+    none : position ≡ position + 0
+    none = omega
+    all : 0 + b ≡ b
+    all = omega
+output-add top position (suc a) b =
+    let count : suc a + b ≡ suc (a + b) = omega in
+    let place : suc position + a ≡ position + suc a = omega in
+    ap (output top position) count
+    ∙ ap (λ it. output_byte top position ∷ it) (output-add top (suc position) a b)
+    ∙ ap (λ n. output_byte top position ∷ (output top (suc position) a ++ output top n b)) place
+
+pub length-digest : (mode : Mode) (message : List ℕ) → length (digest mode message) ≡ 32
+length-digest mode message = length-output (root mode message) 0 32
+
+-- The digest is the start of the output.
+pub digest_first : (mode : Mode) (message : List ℕ) (more : ℕ)
+    → output (root mode message) 0 (32 + more) ≡ digest mode message ++ output (root mode message) 32 more
+digest_first mode message more = output-add (root mode message) 0 32 more
+
+pub length-serialize : (v : Words) → length (serialize v) ≡ 64
+unfolding serialize
+length-serialize v = refl
+
+-- ---- All of it are bytes
+
+abbrev pub AreBytes : List ℕ → Type 0
+AreBytes [] = Unit {0}
+AreBytes (byte ∷ rest) = (byte < 256) × AreBytes rest
+
+both_bytes : (front back : List ℕ) → AreBytes front → AreBytes back → AreBytes (front ++ back)
+both_bytes [] back fine fine_2 = fine_2
+both_bytes (byte ∷ front) back (here, fine) fine_2 = (here, both_bytes front back fine fine_2)
+
+one_word : (word : ℕ) → AreBytes (little_endian 4 word)
+one_word word = (omega, (omega, (omega, (omega, tt))))
+
+all_rows : (words : List ℕ) → AreBytes (row_bytes words)
+all_rows [] = tt
+all_rows (word ∷ rest) = both_bytes (little_endian 4 word) (row_bytes rest) (one_word word) (all_rows rest)
+
+all_words : (v : Words) → AreBytes (serialize v)
+unfolding serialize
+all_words v =
+    all_rows
+      [ v.w0, v.w1, v.w2, v.w3, v.w4, v.w5, v.w6, v.w7, v.w8, v.w9, v.w10, v.w11, v.w12, v.w13, v.w14, v.w15 ]
+
+one_of : (list : List ℕ) (i : ℕ) → AreBytes list → get_or list i 0 < 256
+one_of [] i fine = omega
+one_of (byte ∷ rest) zero (here, _) = here
+one_of (byte ∷ rest) (suc i) (_, fine) = one_of rest i fine
+
+pub output-bytes : (top : Node) (position count : ℕ) → AreBytes (output top position count)
+unfolding output
+output-bytes top position zero = tt
+output-bytes top position (suc n) =
+    (one_of (output_block top (position / 64)) (position % 64)
+      (all_words (compress (record top { t = position / 64; d = bit_or top.d root_flag }))),
+    output-bytes top (suc position) n)
+
+-- ---- Digests as text
+
+pub length-to_hex : (list : List ℕ) → length (to_hex list) ≡ 2 * length list
+length-to_hex [] = refl
+length-to_hex (byte ∷ rest) = omega (length-to_hex rest)
+
+value-digit : (v : ℕ) → v < 16 → value (digit v) ≡ v
+unfolding digit value
+value-digit v small = grind_qf
+
+back : (list : List ℕ) → AreBytes list → (are_digits (to_hex list) ≡ true) × (bytes (to_hex list) ≡ list)
+back [] fine = (refl, refl)
+back (byte ∷ rest) (here, fine) =
+    let others = back rest fine in
+    let first = value-digit (byte / 16) omega in
+    let second = value-digit (byte % 16) omega in
+    let high : ltb (value (digit (byte / 16))) 16 ≡ true = grind only (first, here) in
+    let low : ltb (value (digit (byte % 16))) 16 ≡ true = grind only (second) in
+    let same : byte / 16 * 16 + byte % 16 ≡ byte = omega in
+    ((λ i. high i && (low i && others.0 i)), (λ i. (first i * 16 + second i) ∷ others.1 i) ∙ ap (λ b. b ∷ rest) same)
+
+pub from-to_hex : (list : List ℕ) → length list ≡ 32 → AreBytes list → from_hex (to_hex list) ≡ Ok list
+from-to_hex list size fine =
+    let it = back list fine in
+    let long : eqb (length (to_hex list)) 64 ≡ true = grind only (length-to_hex list, size) in
+    λ i. cond (long i) (cond (it.0 i) (Ok (it.1 i)) (Err InvalidByte)) (Err (InvalidLen (length (to_hex list))))
+
+pub digest_back : (mode : Mode) (message : List ℕ)
+    → from_hex (to_hex (digest mode message)) ≡ Ok (digest mode message)
+digest_back mode message =
+    from-to_hex (digest mode message) (length-digest mode message) (output-bytes (root mode message) 0 32)
+
+-- ---- Equality
+
+pub equal_itself : (digest : List ℕ) → equal digest digest ≡ true
+equal_itself digest = list_eq_itself (λ x y. is_eq (nat_cmp x y)) digest (λ x. grind)
+
+pub same_if_equal : (one other : List ℕ) → equal one other ≡ true → one ≡ other
+same_if_equal one other same = same_if_list_eq (λ x y. is_eq (nat_cmp x y)) one other same (λ x y alike. grind)

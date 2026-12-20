@@ -1,0 +1,76 @@
+// Copyright 2026 The chacha20-rattle Authors
+// Copyright 2026 The blake3-rattle Authors
+// SPDX-License-Identifier: GPL-3.0-only
+
+//! The function G on 8 lanes at once. `specs.lane_of` is the word in one lane.
+
+use std::simd::u32x8;
+
+#[inline(always)]
+fn plus(a: u32x8, b: u32x8) -> u32x8
+    ensures { (k : ℕ) → specs.lane_of result k ≡ specs.add (specs.lane_of a k) (specs.lane_of b k) }
+{
+    a + b
+}
+
+// `|` lets the compiler take one instruction for whole bytes. Otherwise `+` is faster.
+
+#[inline(always)]
+fn xor_turn16(a: u32x8, b: u32x8) -> u32x8
+    ensures {
+        (k : ℕ) → specs.lane_of result k ≡ specs.rotate_right 16 (bit_xor (specs.lane_of a k) (specs.lane_of b k))
+    }
+{
+    let x = a ^ b;
+    (x << u32x8::splat(16)) | (x >> u32x8::splat(16))
+}
+
+#[inline(always)]
+fn xor_turn12(a: u32x8, b: u32x8) -> u32x8
+    ensures {
+        (k : ℕ) → specs.lane_of result k ≡ specs.rotate_right 12 (bit_xor (specs.lane_of a k) (specs.lane_of b k))
+    }
+{
+    let x = a ^ b;
+    (x << u32x8::splat(20)) + (x >> u32x8::splat(12))
+}
+
+#[inline(always)]
+fn xor_turn8(a: u32x8, b: u32x8) -> u32x8
+    ensures {
+        (k : ℕ) → specs.lane_of result k ≡ specs.rotate_right 8 (bit_xor (specs.lane_of a k) (specs.lane_of b k))
+    }
+{
+    let x = a ^ b;
+    (x << u32x8::splat(24)) | (x >> u32x8::splat(8))
+}
+
+#[inline(always)]
+fn xor_turn7(a: u32x8, b: u32x8) -> u32x8
+    ensures {
+        (k : ℕ) → specs.lane_of result k ≡ specs.rotate_right 7 (bit_xor (specs.lane_of a k) (specs.lane_of b k))
+    }
+{
+    let x = a ^ b;
+    (x << u32x8::splat(25)) + (x >> u32x8::splat(7))
+}
+
+#[inline(always)]
+pub(crate) fn mix(a: u32x8, b: u32x8, c: u32x8, d: u32x8, x: u32x8, y: u32x8) -> (u32x8, u32x8, u32x8, u32x8)
+    ensures {
+        (k : ℕ)
+        → (specs.lane_of result.0 k, specs.lane_of result.1 k, specs.lane_of result.2 k, specs.lane_of result.3 k)
+          ≡ specs.g (specs.lane_of a k) (specs.lane_of b k) (specs.lane_of c k) (specs.lane_of d k)
+              (specs.lane_of x k) (specs.lane_of y k)
+    }
+{
+    let a1 = plus(plus(a, x), b);
+    let d1 = xor_turn16(d, a1);
+    let c1 = plus(c, d1);
+    let b1 = xor_turn12(b, c1);
+    let a2 = plus(plus(a1, y), b1);
+    let d2 = xor_turn8(d1, a2);
+    let c2 = plus(c1, d2);
+    let b2 = xor_turn7(b1, c2);
+    (a2, b2, c2, d2)
+}

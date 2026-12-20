@@ -1,0 +1,556 @@
+// Copyright 2026 The chacha20-rattle Authors
+// Copyright 2026 The blake3-rattle Authors
+// SPDX-License-Identifier: GPL-3.0-only
+
+//! Eight compressions at once. A vector has the same word of all 8.
+
+use crate::mix::mix;
+use crate::node::{END, Mode, Node, PARENT, ROOT, START, row};
+use core::slice::chunk_at_mut;
+use std::marker::Model;
+use std::simd::{ToBytes, u32x8};
+
+ghost { from native.List use get_elem?, get_or };
+ghost { from std.Option use some };
+
+/// The 16 words of a state or of a block, each for 8 of them. `specs.state_in` is the one in a lane.
+#[derive(Clone, Copy)]
+struct Sixteen<W> {
+    w0: W,
+    w1: W,
+    w2: W,
+    w3: W,
+    w4: W,
+    w5: W,
+    w6: W,
+    w7: W,
+    w8: W,
+    w9: W,
+    w10: W,
+    w11: W,
+    w12: W,
+    w13: W,
+    w14: W,
+    w15: W,
+}
+
+impl<W> Model for Sixteen<W> {
+    ghost Value = { specs.Sixteen W };
+    ghost Sixteen = {
+        λ w0 w1 w2 w3 w4 w5 w6 w7 w8 w9 w10 w11 w12 w13 w14 w15. record {
+            w0 = w0; w1 = w1; w2 = w2; w3 = w3; w4 = w4; w5 = w5; w6 = w6; w7 = w7;
+            w8 = w8; w9 = w9; w10 = w10; w11 = w11; w12 = w12; w13 = w13; w14 = w14; w15 = w15;
+        }
+    };
+}
+
+/// 8 chaining values, word by word. `specs.value_in` is the one in a lane.
+#[derive(Clone, Copy)]
+struct Eight {
+    h0: u32x8,
+    h1: u32x8,
+    h2: u32x8,
+    h3: u32x8,
+    h4: u32x8,
+    h5: u32x8,
+    h6: u32x8,
+    h7: u32x8,
+}
+
+impl Model for Eight {
+    ghost Value = { specs.Eight };
+    ghost Eight = {
+        λ h0 h1 h2 h3 h4 h5 h6 h7. record {
+            h0 = h0; h1 = h1; h2 = h2; h3 = h3; h4 = h4; h5 = h5; h6 = h6; h7 = h7;
+        }
+    };
+}
+
+// ---- The rounds
+
+#[inline(always)]
+fn round(s: Sixteen<u32x8>, m: &Sixteen<&u32x8>) -> Sixteen<u32x8>
+    ensures {
+        (k : ℕ)
+        → specs.state_in specs.lane_of result k
+          ≡ specs.round (specs.state_in specs.lane_of s k) (specs.state_in (λ word. specs.lane_of word.now) m.now k)
+    }
+{
+    let (a0, a4, a8, a12) = mix(s.w0, s.w4, s.w8, s.w12, *m.w0, *m.w1);
+    let (a1, a5, a9, a13) = mix(s.w1, s.w5, s.w9, s.w13, *m.w2, *m.w3);
+    let (a2, a6, a10, a14) = mix(s.w2, s.w6, s.w10, s.w14, *m.w4, *m.w5);
+    let (a3, a7, a11, a15) = mix(s.w3, s.w7, s.w11, s.w15, *m.w6, *m.w7);
+    let (w0, w5, w10, w15) = mix(a0, a5, a10, a15, *m.w8, *m.w9);
+    let (w1, w6, w11, w12) = mix(a1, a6, a11, a12, *m.w10, *m.w11);
+    let (w2, w7, w8, w13) = mix(a2, a7, a8, a13, *m.w12, *m.w13);
+    let (w3, w4, w9, w14) = mix(a3, a4, a9, a14, *m.w14, *m.w15);
+    Sixteen { w0, w1, w2, w3, w4, w5, w6, w7, w8, w9, w10, w11, w12, w13, w14, w15 }
+}
+
+#[inline(always)]
+fn permuted<'a>(m: &Sixteen<&'a u32x8>) -> Sixteen<&'a u32x8>
+    ensures {
+        (k : ℕ)
+        → specs.state_in (λ word. specs.lane_of word.now) result k
+          ≡ specs.permute (specs.state_in (λ word. specs.lane_of word.now) m.now k)
+    }
+{
+    Sixteen {
+        w0: m.w2,
+        w1: m.w6,
+        w2: m.w3,
+        w3: m.w10,
+        w4: m.w7,
+        w5: m.w0,
+        w6: m.w4,
+        w7: m.w13,
+        w8: m.w1,
+        w9: m.w11,
+        w10: m.w12,
+        w11: m.w5,
+        w12: m.w9,
+        w13: m.w14,
+        w14: m.w15,
+        w15: m.w8,
+    }
+}
+
+/// The seven rounds. The vectors of the block stay where they are, and are read there.
+#[inline(never)]
+fn rounds(s: &Sixteen<u32x8>, m: &Sixteen<u32x8>) -> Sixteen<u32x8>
+    ensures {
+        (k : ℕ)
+        → specs.state_in specs.lane_of result k
+          ≡ specs.rounds 7 (specs.state_in specs.lane_of s.now k) (specs.state_in specs.lane_of m.now k)
+    }
+{
+    let m1 = Sixteen {
+        w0: &m.w0,
+        w1: &m.w1,
+        w2: &m.w2,
+        w3: &m.w3,
+        w4: &m.w4,
+        w5: &m.w5,
+        w6: &m.w6,
+        w7: &m.w7,
+        w8: &m.w8,
+        w9: &m.w9,
+        w10: &m.w10,
+        w11: &m.w11,
+        w12: &m.w12,
+        w13: &m.w13,
+        w14: &m.w14,
+        w15: &m.w15,
+    };
+    let m2 = permuted(&m1);
+    let m3 = permuted(&m2);
+    let m4 = permuted(&m3);
+    let m5 = permuted(&m4);
+    let m6 = permuted(&m5);
+    let m7 = permuted(&m6);
+    let s1 = round(*s, &m1);
+    let s2 = round(s1, &m2);
+    let s3 = round(s2, &m3);
+    let s4 = round(s3, &m4);
+    let s5 = round(s4, &m5);
+    let s6 = round(s5, &m6);
+    round(s6, &m7)
+}
+
+/// The states after the rounds. Lane `k` is for the counter whose halves are there in `low` and `high`.
+#[inline(always)]
+fn stirred(h: &Eight, m: &Sixteen<u32x8>, low: u32x8, high: u32x8, b: u32, d: u32) -> Sixteen<u32x8>
+    ensures {
+        (k t : ℕ)
+        → k < 8
+        → specs.lane_of low k ≡ t % 2 ^ 32
+        → specs.lane_of high k ≡ t / 2 ^ 32 % 2 ^ 32
+        → specs.state_in specs.lane_of result k
+          ≡ specs.rounds 7
+              (specs.start
+                (record { h = specs.value_in h.now k; m = specs.state_in specs.lane_of m.now k; t = t; b = b; d = d }))
+              (specs.state_in specs.lane_of m.now k)
+    }
+{
+    let s = Sixteen {
+        w0: h.h0,
+        w1: h.h1,
+        w2: h.h2,
+        w3: h.h3,
+        w4: h.h4,
+        w5: h.h5,
+        w6: h.h6,
+        w7: h.h7,
+        w8: u32x8::splat(0x6a09e667),
+        w9: u32x8::splat(0xbb67ae85),
+        w10: u32x8::splat(0x3c6ef372),
+        w11: u32x8::splat(0xa54ff53a),
+        w12: low,
+        w13: high,
+        w14: u32x8::splat(b),
+        w15: u32x8::splat(d),
+    };
+    rounds(&s, m)
+}
+
+/// The chaining values, with the same counters
+#[inline(always)]
+fn chained(h: &Eight, m: &Sixteen<u32x8>, low: u32x8, high: u32x8, b: u32, d: u32) -> Eight
+    ensures {
+        (k t : ℕ)
+        → k < 8
+        → specs.lane_of low k ≡ t % 2 ^ 32
+        → specs.lane_of high k ≡ t / 2 ^ 32 % 2 ^ 32
+        → specs.value_in result k
+          ≡ specs.chaining_value
+              (record { h = specs.value_in h.now k; m = specs.state_in specs.lane_of m.now k; t = t; b = b; d = d })
+    }
+{
+    let v = stirred(h, m, low, high, b, d);
+    Eight {
+        h0: v.w0 ^ v.w8,
+        h1: v.w1 ^ v.w9,
+        h2: v.w2 ^ v.w10,
+        h3: v.w3 ^ v.w11,
+        h4: v.w4 ^ v.w12,
+        h5: v.w5 ^ v.w13,
+        h6: v.w6 ^ v.w14,
+        h7: v.w7 ^ v.w15,
+    }
+}
+
+// ---- What goes in and what comes out
+
+/// Turns rows into columns: vector `k` of the result has lane `k` of each.
+#[inline(always)]
+fn columns(a: u32x8, b: u32x8, c: u32x8, d: u32x8, e: u32x8, f: u32x8, g: u32x8, h: u32x8) -> [u32x8; 8]
+    ensures { (k : ℕ) → k < 8 → get_elem? result k ≡ some (specs.column a b c d e f g h k) }
+{
+    let ab0 = a.shuffle(b, [0, 8, 1, 9, 4, 12, 5, 13]);
+    let ab2 = a.shuffle(b, [2, 10, 3, 11, 6, 14, 7, 15]);
+    let cd0 = c.shuffle(d, [0, 8, 1, 9, 4, 12, 5, 13]);
+    let cd2 = c.shuffle(d, [2, 10, 3, 11, 6, 14, 7, 15]);
+    let ef0 = e.shuffle(f, [0, 8, 1, 9, 4, 12, 5, 13]);
+    let ef2 = e.shuffle(f, [2, 10, 3, 11, 6, 14, 7, 15]);
+    let gh0 = g.shuffle(h, [0, 8, 1, 9, 4, 12, 5, 13]);
+    let gh2 = g.shuffle(h, [2, 10, 3, 11, 6, 14, 7, 15]);
+    let low0 = ab0.shuffle(cd0, [0, 1, 8, 9, 4, 5, 12, 13]);
+    let low1 = ab0.shuffle(cd0, [2, 3, 10, 11, 6, 7, 14, 15]);
+    let low2 = ab2.shuffle(cd2, [0, 1, 8, 9, 4, 5, 12, 13]);
+    let low3 = ab2.shuffle(cd2, [2, 3, 10, 11, 6, 7, 14, 15]);
+    let high0 = ef0.shuffle(gh0, [0, 1, 8, 9, 4, 5, 12, 13]);
+    let high1 = ef0.shuffle(gh0, [2, 3, 10, 11, 6, 7, 14, 15]);
+    let high2 = ef2.shuffle(gh2, [0, 1, 8, 9, 4, 5, 12, 13]);
+    let high3 = ef2.shuffle(gh2, [2, 3, 10, 11, 6, 7, 14, 15]);
+    let k0 = low0.shuffle(high0, [0, 1, 2, 3, 8, 9, 10, 11]);
+    let k1 = low1.shuffle(high1, [0, 1, 2, 3, 8, 9, 10, 11]);
+    let k2 = low2.shuffle(high2, [0, 1, 2, 3, 8, 9, 10, 11]);
+    let k3 = low3.shuffle(high3, [0, 1, 2, 3, 8, 9, 10, 11]);
+    let k4 = low0.shuffle(high0, [4, 5, 6, 7, 12, 13, 14, 15]);
+    let k5 = low1.shuffle(high1, [4, 5, 6, 7, 12, 13, 14, 15]);
+    let k6 = low2.shuffle(high2, [4, 5, 6, 7, 12, 13, 14, 15]);
+    let k7 = low3.shuffle(high3, [4, 5, 6, 7, 12, 13, 14, 15]);
+    [k0, k1, k2, k3, k4, k5, k6, k7]
+}
+
+/// One chaining value in all lanes
+#[inline(always)]
+fn eight_same(h: &[u32; 8]) -> Eight
+    ensures { (k : ℕ) → k < 8 → specs.value_in result k ≡ h.now }
+{
+    Eight {
+        h0: u32x8::splat(h[0]),
+        h1: u32x8::splat(h[1]),
+        h2: u32x8::splat(h[2]),
+        h3: u32x8::splat(h[3]),
+        h4: u32x8::splat(h[4]),
+        h5: u32x8::splat(h[5]),
+        h6: u32x8::splat(h[6]),
+        h7: u32x8::splat(h[7]),
+    }
+}
+
+/// The halves of the counters from `first` on
+#[inline(always)]
+fn counters(first: u64) -> (u32x8, u32x8)
+    requires { first + 8 ≤ 2 ^ 64 }
+    ensures {
+        (k : ℕ)
+        → k < 8
+        → (specs.lane_of result.0 k ≡ (first + k) % 2 ^ 32)
+          × (specs.lane_of result.1 k ≡ (first + k) / 2 ^ 32 % 2 ^ 32)
+    }
+{
+    let low = u32x8::from_array([
+        (first % 4294967296) as u32,
+        ((first + 1) % 4294967296) as u32,
+        ((first + 2) % 4294967296) as u32,
+        ((first + 3) % 4294967296) as u32,
+        ((first + 4) % 4294967296) as u32,
+        ((first + 5) % 4294967296) as u32,
+        ((first + 6) % 4294967296) as u32,
+        ((first + 7) % 4294967296) as u32,
+    ]);
+    let high = u32x8::from_array([
+        (first >> 32) as u32,
+        ((first + 1) >> 32) as u32,
+        ((first + 2) >> 32) as u32,
+        ((first + 3) >> 32) as u32,
+        ((first + 4) >> 32) as u32,
+        ((first + 5) >> 32) as u32,
+        ((first + 6) >> 32) as u32,
+        ((first + 7) >> 32) as u32,
+    ]);
+    (low, high)
+}
+
+/// Where lane `k` starts: `step * k` after `from`. Lanes from `count` on start where the first one does.
+#[inline(always)]
+fn places(from: usize, step: usize, count: usize) -> [usize; 8]
+    requires count { (0 < count) × (count ≤ 8) }
+    requires fits { from + step * count < 2 ^ 64 }
+    ensures used { (k : ℕ) → k < count → get_or result k 0 ≡ from + step * k }
+    ensures all { (k : ℕ) → k < 8 → (j : ℕ) × (j < count) × (get_or result k 0 ≡ from + step * j) }
+{
+    let mut place = [from; 8];
+    for k in 1..count {
+        place[k] = from + step * k;
+    }
+    place
+}
+
+#[inline(always)]
+fn spot(place: &[usize; 8], k: usize) -> usize
+    requires { k < 8 }
+    ensures { result ≡ get_or place.now k 0 }
+{
+    place[k]
+}
+
+/// The blocks of 64 bytes, `at` after the place of each lane
+#[inline(never)]
+fn blocks(bytes: &[u8], place: &[usize; 8], at: usize) -> Sixteen<u32x8>
+    requires { (k : ℕ) → k < 8 → get_or place.now k 0 + at + 64 ≤ length bytes.now }
+    ensures {
+        (k : ℕ)
+        → k < 8
+        → specs.state_in specs.lane_of result k ≡ specs.block (get_or place.now k 0 + at) bytes.now
+    }
+{
+    let a = columns(
+        row(bytes, spot(place, 0) + at),
+        row(bytes, spot(place, 1) + at),
+        row(bytes, spot(place, 2) + at),
+        row(bytes, spot(place, 3) + at),
+        row(bytes, spot(place, 4) + at),
+        row(bytes, spot(place, 5) + at),
+        row(bytes, spot(place, 6) + at),
+        row(bytes, spot(place, 7) + at),
+    );
+    let b = columns(
+        row(bytes, spot(place, 0) + at + 32),
+        row(bytes, spot(place, 1) + at + 32),
+        row(bytes, spot(place, 2) + at + 32),
+        row(bytes, spot(place, 3) + at + 32),
+        row(bytes, spot(place, 4) + at + 32),
+        row(bytes, spot(place, 5) + at + 32),
+        row(bytes, spot(place, 6) + at + 32),
+        row(bytes, spot(place, 7) + at + 32),
+    );
+    Sixteen {
+        w0: a[0],
+        w1: a[1],
+        w2: a[2],
+        w3: a[3],
+        w4: a[4],
+        w5: a[5],
+        w6: a[6],
+        w7: a[7],
+        w8: b[0],
+        w9: b[1],
+        w10: b[2],
+        w11: b[3],
+        w12: b[4],
+        w13: b[5],
+        w14: b[6],
+        w15: b[7],
+    }
+}
+
+/// The blocks of two chaining values, the one at the place of each lane and the one after it
+#[inline(never)]
+fn both(cvs: &[[u32; 8]], place: &[usize; 8]) -> Sixteen<u32x8>
+    requires { (k : ℕ) → k < 8 → get_or place.now k 0 + 1 < length cvs.now }
+    ensures {
+        (k : ℕ)
+        → k < 8
+        → specs.state_in specs.lane_of result k
+          ≡ specs.both (get_or cvs.now (get_or place.now k 0) []) (get_or cvs.now (get_or place.now k 0 + 1) [])
+    }
+{
+    let a = columns(
+        u32x8::from_array(cvs[spot(place, 0)]),
+        u32x8::from_array(cvs[spot(place, 1)]),
+        u32x8::from_array(cvs[spot(place, 2)]),
+        u32x8::from_array(cvs[spot(place, 3)]),
+        u32x8::from_array(cvs[spot(place, 4)]),
+        u32x8::from_array(cvs[spot(place, 5)]),
+        u32x8::from_array(cvs[spot(place, 6)]),
+        u32x8::from_array(cvs[spot(place, 7)]),
+    );
+    let b = columns(
+        u32x8::from_array(cvs[spot(place, 0) + 1]),
+        u32x8::from_array(cvs[spot(place, 1) + 1]),
+        u32x8::from_array(cvs[spot(place, 2) + 1]),
+        u32x8::from_array(cvs[spot(place, 3) + 1]),
+        u32x8::from_array(cvs[spot(place, 4) + 1]),
+        u32x8::from_array(cvs[spot(place, 5) + 1]),
+        u32x8::from_array(cvs[spot(place, 6) + 1]),
+        u32x8::from_array(cvs[spot(place, 7) + 1]),
+    );
+    Sixteen {
+        w0: a[0],
+        w1: a[1],
+        w2: a[2],
+        w3: a[3],
+        w4: a[4],
+        w5: a[5],
+        w6: a[6],
+        w7: a[7],
+        w8: b[0],
+        w9: b[1],
+        w10: b[2],
+        w11: b[3],
+        w12: b[4],
+        w13: b[5],
+        w14: b[6],
+        w15: b[7],
+    }
+}
+
+/// Writes the chaining values of the first `count` lanes to `out` from `at` on.
+#[inline(always)]
+fn put(out: &mut [[u32; 8]], at: usize, count: usize, h: &Eight)
+    requires count { count ≤ 8 }
+    requires room { at + count ≤ length out.old }
+    ensures { specs.Placed at count (specs.value_in h.now) out.old out.new }
+{
+    let cvs = columns(h.h0, h.h1, h.h2, h.h3, h.h4, h.h5, h.h6, h.h7);
+    for k in 0..count {
+        out[at + k] = cvs[k].to_array();
+    }
+}
+
+// ---- Nodes of the tree
+
+/// Writes the chaining values of `count` whole chunks, up to 8, to `out` from `at` on. The first of them has the number
+/// `first`, and starts at `from`.
+#[inline(never)]
+pub(crate) fn chunks(mode: &Mode, first: u64, bytes: &[u8], from: usize, count: usize, out: &mut [[u32; 8]], at: usize)
+    requires count { (0 < count) × (count ≤ 8) }
+    requires number { first + 8 ≤ 2 ^ 64 }
+    requires bytes { from + 1024 * count ≤ length bytes.now }
+    requires room { at + count ≤ length out.old }
+    ensures {
+        specs.Placed at count
+          (λ k. specs.chaining_value
+            (specs.chunk_node mode.now (first + k) (take 1024 (drop (from + 1024 * k) bytes.now))))
+          out.old out.new
+    }
+{
+    let place = places(from, 1024, count);
+    let (low, high) = counters(first);
+    let mut h = eight_same(&mode.key);
+    let mut d = mode.flags | START;
+    let mut i = 0;
+    while i < 15 {
+        h = chained(&h, &blocks(bytes, &place, 64 * i), low, high, 64, d);
+        d = mode.flags;
+        i += 1;
+    }
+    let last = chained(&h, &blocks(bytes, &place, 960), low, high, 64, mode.flags | END);
+    put(out, at, count, &last);
+}
+
+/// Replaces `count` pairs of chaining values, up to 8 and from the pair `from` on, by those of their parents. Pair `i`
+/// is at `2 * i`, and its parent goes to `i`.
+#[inline(never)]
+pub(crate) fn parents(mode: &Mode, cvs: &mut [[u32; 8]], from: usize, count: usize)
+    requires count { (0 < count) × (count ≤ 8) }
+    requires room { 2 * (from + count) ≤ length cvs.old }
+    ensures {
+        specs.Placed from count
+          (λ k. specs.chaining_value
+            (specs.parent mode.now (get_or cvs.old (2 * (from + k)) []) (get_or cvs.old (2 * (from + k) + 1) [])))
+          cvs.old cvs.new
+    }
+{
+    let place = places(2 * from, 2, count);
+    let zero = u32x8::splat(0);
+    let h = chained(&eight_same(&mode.key), &both(cvs, &place), zero, zero, 64, mode.flags | PARENT);
+    put(cvs, from, count, &h);
+}
+
+/// Writes the 8 blocks of the output from the block `first` on to `out` from `at` on.
+#[inline(never)]
+pub(crate) fn output_blocks(node: &Node, first: u64, out: &mut [u8], at: usize)
+    requires number { first + 8 ≤ 2 ^ 64 }
+    requires room { at + 512 ≤ length out.old }
+    ensures { out.new ≡ specs.paste at out.old (specs.output node.now (64 * first) 512) }
+{
+    let (low, high) = counters(first);
+    let h = eight_same(&node.h);
+    let words = node.m.words();
+    let m = Sixteen {
+        w0: u32x8::splat(words.w0),
+        w1: u32x8::splat(words.w1),
+        w2: u32x8::splat(words.w2),
+        w3: u32x8::splat(words.w3),
+        w4: u32x8::splat(words.w4),
+        w5: u32x8::splat(words.w5),
+        w6: u32x8::splat(words.w6),
+        w7: u32x8::splat(words.w7),
+        w8: u32x8::splat(words.w8),
+        w9: u32x8::splat(words.w9),
+        w10: u32x8::splat(words.w10),
+        w11: u32x8::splat(words.w11),
+        w12: u32x8::splat(words.w12),
+        w13: u32x8::splat(words.w13),
+        w14: u32x8::splat(words.w14),
+        w15: u32x8::splat(words.w15),
+    };
+    let v = stirred(&h, &m, low, high, node.b, node.d | ROOT);
+    let a = columns(
+        v.w0 ^ v.w8,
+        v.w1 ^ v.w9,
+        v.w2 ^ v.w10,
+        v.w3 ^ v.w11,
+        v.w4 ^ v.w12,
+        v.w5 ^ v.w13,
+        v.w6 ^ v.w14,
+        v.w7 ^ v.w15,
+    );
+    let b = columns(
+        v.w8 ^ h.h0,
+        v.w9 ^ h.h1,
+        v.w10 ^ h.h2,
+        v.w11 ^ h.h3,
+        v.w12 ^ h.h4,
+        v.w13 ^ h.h5,
+        v.w14 ^ h.h6,
+        v.w15 ^ h.h7,
+    );
+    for k in 0..8 {
+        put_row(out, at + 64 * k, a[k]);
+        put_row(out, at + 64 * k + 32, b[k]);
+    }
+}
+
+/// Writes the bytes of 8 words, the lowest byte of each first, to `out` from `at` on.
+#[inline(always)]
+fn put_row(out: &mut [u8], at: usize, row: u32x8)
+    requires { at + 32 ≤ length out.old }
+    ensures { out.new ≡ specs.paste at out.old (specs.row_bytes row) }
+{
+    *chunk_at_mut::<u8, 32>(out, at) = row.to_le_bytes().to_array();
+}

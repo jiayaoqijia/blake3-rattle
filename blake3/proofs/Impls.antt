@@ -1,0 +1,17 @@
+-- Copyright 2026 The blake3-rattle Authors
+-- SPDX-License-Identifier: GPL-3.0-only
+
+-- The laws of `==`, which Rattle's library proves for lists of bytes.
+
+mod impl_proofs {𝓁} where
+
+use Rattle.core.specs.Lemmas.Traits.Cmp as laws
+use Rattle.core.specs.Lemmas.Traits.PartialCmp as partial_laws
+use Rattle.core.specs.Traits.Cmp as cmp
+from Rattle.blake3.specs.Hex use equal
+
+pub hash-impl-PartialEq-for-Hash-laws : cmp.IsPartialEquivalence equal
+hash-impl-PartialEq-for-Hash-laws = partial_laws.list_equal (partial_laws.of_ties laws.nat_total)
+
+pub hash-impl-Eq-for-Hash-laws : cmp.IsEquivalence equal
+hash-impl-Eq-for-Hash-laws = laws.list_equal (laws.ties laws.nat_total)

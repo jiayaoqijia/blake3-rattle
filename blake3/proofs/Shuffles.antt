@@ -1,0 +1,206 @@
+-- Copyright 2026 The chacha20-rattle Authors
+-- Copyright 2026 The blake3-rattle Authors
+-- SPDX-License-Identifier: GPL-3.0-only
+
+-- What the shuffles of vectors make. The checker computes them once it sees the lanes one by one.
+
+from Prim.Native.Nat use suc, zero, ℕ, ◌<◌
+from Rattle.blake3.specs.Blake3 use both
+from Rattle.blake3.specs.Internal use column, lane_of, state_in
+from native.List use get_elem?, get_or, length
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Option use some
+from std.Path use ap, refl, ◌∙◌, ◌≡◌
+
+pub each : (P : ℕ → Type 0)
+    → P 0
+    → P 1
+    → P 2
+    → P 3
+    → P 4
+    → P 5
+    → P 6
+    → P 7
+    → (k : ℕ)
+    → k < 8
+    → P k
+each P p0 p1 p2 p3 p4 p5 p6 p7 zero below = p0
+each P p0 p1 p2 p3 p4 p5 p6 p7 (suc zero) below = p1
+each P p0 p1 p2 p3 p4 p5 p6 p7 (suc (suc zero)) below = p2
+each P p0 p1 p2 p3 p4 p5 p6 p7 (suc (suc (suc zero))) below = p3
+each P p0 p1 p2 p3 p4 p5 p6 p7 (suc (suc (suc (suc zero)))) below = p4
+each P p0 p1 p2 p3 p4 p5 p6 p7 (suc (suc (suc (suc (suc zero))))) below = p5
+each P p0 p1 p2 p3 p4 p5 p6 p7 (suc (suc (suc (suc (suc (suc zero)))))) below = p6
+each P p0 p1 p2 p3 p4 p5 p6 p7 (suc (suc (suc (suc (suc (suc (suc zero))))))) below = p7
+each P p0 p1 p2 p3 p4 p5 p6 p7 (suc (suc (suc (suc (suc (suc (suc (suc k)))))))) below = absurd omega
+
+-- ---- Vectors of 8 lanes
+
+-- A vector, lane by lane
+abbrev pub lanes : (lane : ℕ → ℕ) → List ℕ
+lanes lane = lane 0 ∷ lane 1 ∷ lane 2 ∷ lane 3 ∷ lane 4 ∷ lane 5 ∷ lane 6 ∷ lane 7 ∷ []
+
+abbrev pub spelled : List ℕ → List ℕ
+spelled a = lanes (lane_of a)
+
+pub spell : (a : List ℕ) → length a ≡ 8 → a ≡ spelled a
+spell [] is = absurd omega
+spell (a0 ∷ []) is = absurd omega
+spell (a0 ∷ a1 ∷ []) is = absurd omega
+spell (a0 ∷ a1 ∷ a2 ∷ []) is = absurd omega
+spell (a0 ∷ a1 ∷ a2 ∷ a3 ∷ []) is = absurd omega
+spell (a0 ∷ a1 ∷ a2 ∷ a3 ∷ a4 ∷ []) is = absurd omega
+spell (a0 ∷ a1 ∷ a2 ∷ a3 ∷ a4 ∷ a5 ∷ []) is = absurd omega
+spell (a0 ∷ a1 ∷ a2 ∷ a3 ∷ a4 ∷ a5 ∷ a6 ∷ []) is = absurd omega
+spell (a0 ∷ a1 ∷ a2 ∷ a3 ∷ a4 ∷ a5 ∷ a6 ∷ a7 ∷ []) is = refl
+spell (a0 ∷ a1 ∷ a2 ∷ a3 ∷ a4 ∷ a5 ∷ a6 ∷ a7 ∷ x ∷ rest) is = absurd omega
+
+-- The lanes of `a` and then of `b` that `order` names
+abbrev pub mixed : (order a b : List ℕ) → List ℕ
+mixed order a b = lanes (λ i. get_or (a ++ b) (get_or order i 0) 0)
+
+-- The state in each lane, if the first 8 vectors are the columns of some rows and the last 8 those of others
+pub crossed : (r s : ℕ → List ℕ) (a0 a1 a2 a3 a4 a5 a6 a7 b0 b1 b2 b3 b4 b5 b6 b7 : List ℕ)
+    → a0 ≡ column (r 0) (r 1) (r 2) (r 3) (r 4) (r 5) (r 6) (r 7) 0
+    → a1 ≡ column (r 0) (r 1) (r 2) (r 3) (r 4) (r 5) (r 6) (r 7) 1
+    → a2 ≡ column (r 0) (r 1) (r 2) (r 3) (r 4) (r 5) (r 6) (r 7) 2
+    → a3 ≡ column (r 0) (r 1) (r 2) (r 3) (r 4) (r 5) (r 6) (r 7) 3
+    → a4 ≡ column (r 0) (r 1) (r 2) (r 3) (r 4) (r 5) (r 6) (r 7) 4
+    → a5 ≡ column (r 0) (r 1) (r 2) (r 3) (r 4) (r 5) (r 6) (r 7) 5
+    → a6 ≡ column (r 0) (r 1) (r 2) (r 3) (r 4) (r 5) (r 6) (r 7) 6
+    → a7 ≡ column (r 0) (r 1) (r 2) (r 3) (r 4) (r 5) (r 6) (r 7) 7
+    → b0 ≡ column (s 0) (s 1) (s 2) (s 3) (s 4) (s 5) (s 6) (s 7) 0
+    → b1 ≡ column (s 0) (s 1) (s 2) (s 3) (s 4) (s 5) (s 6) (s 7) 1
+    → b2 ≡ column (s 0) (s 1) (s 2) (s 3) (s 4) (s 5) (s 6) (s 7) 2
+    → b3 ≡ column (s 0) (s 1) (s 2) (s 3) (s 4) (s 5) (s 6) (s 7) 3
+    → b4 ≡ column (s 0) (s 1) (s 2) (s 3) (s 4) (s 5) (s 6) (s 7) 4
+    → b5 ≡ column (s 0) (s 1) (s 2) (s 3) (s 4) (s 5) (s 6) (s 7) 5
+    → b6 ≡ column (s 0) (s 1) (s 2) (s 3) (s 4) (s 5) (s 6) (s 7) 6
+    → b7 ≡ column (s 0) (s 1) (s 2) (s 3) (s 4) (s 5) (s 6) (s 7) 7
+    → (k : ℕ)
+    → k < 8
+    → state_in lane_of
+        (record {
+          w0 = a0; w1 = a1; w2 = a2; w3 = a3; w4 = a4; w5 = a5; w6 = a6; w7 = a7;
+          w8 = b0; w9 = b1; w10 = b2; w11 = b3; w12 = b4; w13 = b5; w14 = b6; w15 = b7;
+        })
+        k
+      ≡ both (r k) (s k)
+crossed r s a0 a1 a2 a3 a4 a5 a6 a7 b0 b1 b2 b3 b4 b5 b6 b7 is_a0 is_a1 is_a2 is_a3 is_a4 is_a5 is_a6 is_a7 is_b0 is_b1
+    is_b2 is_b3 is_b4 is_b5 is_b6 is_b7 k below =
+    let lane : (row : ℕ → List ℕ) (vector : List ℕ) (j : ℕ)
+        → vector ≡ lanes (λ q. lane_of (row q) j)
+        → lane_of vector k ≡ lane_of (row k) j = λ row vector j is.
+      ap (λ it. get_or it k 0) is
+      ∙ each (λ k. get_or (lanes (λ q. lane_of (row q) j)) k 0 ≡ lane_of (row k) j)
+          refl refl refl refl refl refl refl refl k below in
+    λ i. record {
+      w0 = lane r a0 0 is_a0 i; w1 = lane r a1 1 is_a1 i; w2 = lane r a2 2 is_a2 i; w3 = lane r a3 3 is_a3 i;
+      w4 = lane r a4 4 is_a4 i; w5 = lane r a5 5 is_a5 i; w6 = lane r a6 6 is_a6 i; w7 = lane r a7 7 is_a7 i;
+      w8 = lane s b0 0 is_b0 i; w9 = lane s b1 1 is_b1 i; w10 = lane s b2 2 is_b2 i; w11 = lane s b3 3 is_b3 i;
+      w12 = lane s b4 4 is_b4 i; w13 = lane s b5 5 is_b5 i; w14 = lane s b6 6 is_b6 i; w15 = lane s b7 7 is_b7 i;
+    }
+
+-- ---- Vectors of 4 lanes
+
+abbrev pub four : (lane : ℕ → ℕ) → List ℕ
+four lane = lane 0 ∷ lane 1 ∷ lane 2 ∷ lane 3 ∷ []
+
+pub spell4 : (a : List ℕ) → length a ≡ 4 → a ≡ four (lane_of a)
+spell4 [] is = absurd omega
+spell4 (a0 ∷ []) is = absurd omega
+spell4 (a0 ∷ a1 ∷ []) is = absurd omega
+spell4 (a0 ∷ a1 ∷ a2 ∷ []) is = absurd omega
+spell4 (a0 ∷ a1 ∷ a2 ∷ a3 ∷ []) is = refl
+spell4 (a0 ∷ a1 ∷ a2 ∷ a3 ∷ x ∷ rest) is = absurd omega
+
+-- The lanes of one vector in this order, and the orders that turn a row by 1, 2 or 3 places
+abbrev pub swizzled : (order a : List ℕ) → List ℕ
+swizzled order a = four (λ i. lane_of a (get_or order i 0))
+
+abbrev pub by_1 : List ℕ
+by_1 = [ 1, 2, 3, 0 ]
+
+abbrev pub by_2 : List ℕ
+by_2 = [ 2, 3, 0, 1 ]
+
+abbrev pub by_3 : List ℕ
+by_3 = [ 3, 0, 1, 2 ]
+
+-- The code's `swizzle` takes its vector twice.
+abbrev twice : (order a : List ℕ) → List ℕ
+twice order a = four (λ i. get_or (a ++ a) (get_or order i 0) 0)
+
+pub is_by_1 : (a : List ℕ) → length a ≡ 4 → twice by_1 a ≡ swizzled by_1 a
+is_by_1 a is i = twice by_1 (spell4 a is i)
+
+pub is_by_2 : (a : List ℕ) → length a ≡ 4 → twice by_2 a ≡ swizzled by_2 a
+is_by_2 a is i = twice by_2 (spell4 a is i)
+
+pub is_by_3 : (a : List ℕ) → length a ≡ 4 → twice by_3 a ≡ swizzled by_3 a
+is_by_3 a is i = twice by_3 (spell4 a is i)
+
+-- ---- Rows to columns
+
+-- The first halves of both, and the second halves
+abbrev pub front : List ℕ
+front = [ 0, 1, 2, 3, 8, 9, 10, 11 ]
+
+abbrev pub back : List ℕ
+back = [ 4, 5, 6, 7, 12, 13, 14, 15 ]
+
+-- In each half of the lanes, single lanes of both in turn, from the first two of the four or the last two
+abbrev ones_first : List ℕ
+ones_first = [ 0, 8, 1, 9, 4, 12, 5, 13 ]
+
+abbrev ones_last : List ℕ
+ones_last = [ 2, 10, 3, 11, 6, 14, 7, 15 ]
+
+-- The same with pairs
+abbrev pairs_first : List ℕ
+pairs_first = [ 0, 1, 8, 9, 4, 5, 12, 13 ]
+
+abbrev pairs_last : List ℕ
+pairs_last = [ 2, 3, 10, 11, 6, 7, 14, 15 ]
+
+-- What `columns` returns, by the vectors of its last step, of the one before, and by the rows
+abbrev pub from_fours : (low0 low1 low2 low3 high0 high1 high2 high3 : List ℕ) → List (List ℕ)
+from_fours low0 low1 low2 low3 high0 high1 high2 high3 =
+    mixed front low0 high0 ∷ mixed front low1 high1 ∷ mixed front low2 high2 ∷ mixed front low3 high3
+    ∷ mixed back low0 high0 ∷ mixed back low1 high1 ∷ mixed back low2 high2 ∷ mixed back low3 high3 ∷ []
+
+abbrev pub from_twos : (ab0 ab2 cd0 cd2 ef0 ef2 gh0 gh2 : List ℕ) → List (List ℕ)
+from_twos ab0 ab2 cd0 cd2 ef0 ef2 gh0 gh2 =
+    from_fours (mixed pairs_first ab0 cd0) (mixed pairs_last ab0 cd0) (mixed pairs_first ab2 cd2)
+      (mixed pairs_last ab2 cd2) (mixed pairs_first ef0 gh0) (mixed pairs_last ef0 gh0) (mixed pairs_first ef2 gh2)
+      (mixed pairs_last ef2 gh2)
+
+abbrev pub from_rows : (a b c d e f g h : List ℕ) → List (List ℕ)
+from_rows a b c d e f g h =
+    from_twos (mixed ones_first a b) (mixed ones_last a b) (mixed ones_first c d) (mixed ones_last c d)
+      (mixed ones_first e f) (mixed ones_last e f) (mixed ones_first g h) (mixed ones_last g h)
+
+pub turned : (a b c d e f g h : List ℕ)
+    → length a ≡ 8
+    → length b ≡ 8
+    → length c ≡ 8
+    → length d ≡ 8
+    → length e ≡ 8
+    → length f ≡ 8
+    → length g ≡ 8
+    → length h ≡ 8
+    → (k : ℕ)
+    → k < 8
+    → get_elem? (from_rows a b c d e f g h) k ≡ some (column a b c d e f g h k)
+turned a b c d e f g h is_a is_b is_c is_d is_e is_f is_g is_h k below =
+    (λ i. get_elem?
+      (from_rows (spell a is_a i) (spell b is_b i) (spell c is_c i) (spell d is_d i) (spell e is_e i) (spell f is_f i)
+        (spell g is_g i) (spell h is_h i))
+      k)
+    ∙ each
+        (λ k.
+          get_elem?
+            (from_rows (spelled a) (spelled b) (spelled c) (spelled d) (spelled e) (spelled f) (spelled g) (spelled h))
+            k
+          ≡ some (column a b c d e f g h k))
+        refl refl refl refl refl refl refl refl k below

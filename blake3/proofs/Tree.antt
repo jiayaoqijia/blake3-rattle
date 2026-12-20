@@ -1,0 +1,144 @@
+-- Copyright 2026 The blake3-rattle Authors
+-- SPDX-License-Identifier: GPL-3.0-only
+
+-- The tree of the definition, from the top and from its parts.
+
+from Prim.Native.Nat use min, suc, zero, ℕ, ◌*◌, ◌+◌, ◌-◌, ◌<◌, ◌^◌, ◌≤◌
+from Rattle.blake3.specs.Blake3 use Mode, chaining_value, chunk_node, node, parent, span, subtree
+from Rattle.blake3.specs.Internal use slice
+from native.Bool use leb
+from native.List use drop, drop-drop, drop-take, length, length-drop, length-take, take, take-take, take_of_length-le
+from native.Nat use min-eq_left
+from std.Bool use false, true
+from std.List use List
+from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
+
+is_leb : (a b : ℕ) → a ≤ b → leb a b ≡ true
+is_leb a b below = grind
+
+not_leb : (a b : ℕ) → b < a → leb a b ≡ false
+not_leb a b above = grind
+
+pub span-suc : (n : ℕ) → span (suc n) ≡ span n + span n
+span-suc n = omega
+
+pub some_span : (n : ℕ) → 1024 ≤ span n
+some_span zero = omega
+some_span (suc n) = omega (some_span n)
+
+pub spans : (n more : ℕ) → span n ≤ span (n + more)
+spans n zero = omega
+spans n (suc more) =
+    let next : n + suc more ≡ suc (n + more) = omega in
+    rw next (omega (spans n more, span-suc (n + more)))
+
+mod _ (mode : Mode) where
+  low : (n first : ℕ) (bytes : List ℕ)
+      → length bytes ≤ span n
+      → subtree (suc n) mode first bytes ≡ subtree n mode first bytes
+  unfolding subtree
+  low n first bytes fits = rw (is_leb (length bytes) (span n) fits) refl
+
+  high : (n first : ℕ) (bytes : List ℕ)
+      → span n < length bytes
+      → subtree (suc n) mode first bytes
+        ≡ parent mode
+            (chaining_value (subtree n mode first (take (span n) bytes)))
+            (chaining_value (subtree n mode (first + 2 ^ n) (drop (span n) bytes)))
+  unfolding subtree
+  high n first bytes long = rw (not_leb (length bytes) (span n) long) refl
+
+  -- A greater height than needed changes nothing.
+  pub enough : (n more first : ℕ) (bytes : List ℕ)
+      → length bytes ≤ span n
+      → subtree (n + more) mode first bytes ≡ subtree n mode first bytes
+  enough n zero first bytes fits = ap (λ m. subtree m mode first bytes) omega
+  enough n (suc more) first bytes fits =
+      let next : n + suc more ≡ suc (n + more) = omega in
+      ap (λ m. subtree m mode first bytes) next
+      ∙ low (n + more) first bytes (omega (fits, spans n more)) ∙ enough n more first bytes fits
+
+  pub is_chunk : (first : ℕ) (bytes : List ℕ)
+      → length bytes ≤ 1024
+      → node mode first bytes ≡ chunk_node mode first bytes
+  unfolding subtree
+  is_chunk first bytes fits = enough 0 54 first bytes omega
+
+  -- The left part has 2 ^ n chunks, if those aren't all and twice as many are enough.
+  pub split : (n first : ℕ) (bytes : List ℕ)
+      → n < 54
+      → span n < length bytes
+      → length bytes ≤ span (suc n)
+      → node mode first bytes
+        ≡ parent mode
+            (chaining_value (node mode first (take (span n) bytes)))
+            (chaining_value (node mode (first + 2 ^ n) (drop (span n) bytes)))
+  split n first bytes below long fits =
+      let here : 54 ≡ suc n + (53 - n) = omega in
+      let there : n + (54 - n) ≡ 54 = omega in
+      let left : length (take (span n) bytes) ≤ span n = omega (length-take (span n) bytes) in
+      let right : length (drop (span n) bytes) ≤ span n =
+        omega (length-drop (span n) bytes, fits, span-suc n) in
+      let up : (first : ℕ) (part : List ℕ)
+          → length part ≤ span n
+          → subtree n mode first part ≡ node mode first part = λ first part fits.
+        sym (enough n (54 - n) first part fits) ∙ ap (λ m. subtree m mode first part) there in
+      ap (λ m. subtree m mode first bytes) here
+      ∙ enough (suc n) (53 - n) first bytes fits
+      ∙ high n first bytes long
+      ∙ λ i. parent mode
+          (chaining_value (up first (take (span n) bytes) left i))
+          (chaining_value (up (first + 2 ^ n) (drop (span n) bytes) right i))
+
+-- ---- Level by level
+
+-- The bytes of a level's node `i`, counted from the left. Each has 2 ^ n chunks, but for the last one.
+pub left_slice : (n i : ℕ) (bytes : List ℕ) → take (span n) (slice (suc n) i bytes) ≡ slice n (2 * i) bytes
+left_slice n i bytes =
+    let size : min (span n) (span (suc n)) ≡ span n = min-eq_left (omega (span-suc n)) in
+    let place : span (suc n) * i ≡ span n * (2 * i) = omega in
+    take-take (span n) (span (suc n)) (drop (span (suc n) * i) bytes)
+    ∙ λ j. take (size j) (drop (place j) bytes)
+
+pub right_slice : (n i : ℕ) (bytes : List ℕ)
+    → drop (span n) (slice (suc n) i bytes) ≡ slice n (suc (2 * i)) bytes
+right_slice n i bytes =
+    let size : span (suc n) - span n ≡ span n = omega (span-suc n) in
+    let place : span (suc n) * i + span n ≡ span n * suc (2 * i) = omega in
+    drop-take (span n) (span (suc n)) (drop (span (suc n) * i) bytes)
+    ∙ λ j. take (size j) ((drop-drop (span n) (span (suc n) * i) bytes ∙ ap (λ m. drop m bytes) place) j)
+
+-- What is left for the last node may be all that it has.
+pub last_slice : (n i : ℕ) (bytes : List ℕ)
+    → length bytes ≤ span n * suc (2 * i)
+    → slice (suc n) i bytes ≡ slice n (2 * i) bytes
+last_slice n i bytes few =
+    let place : span (suc n) * i ≡ span n * (2 * i) = omega in
+    let rest : length (drop (span n * (2 * i)) bytes) ≤ span n =
+      omega (length-drop (span n * (2 * i)) bytes, few) in
+    ap (λ m. take (span (suc n)) (drop m bytes)) place
+    ∙ take_of_length-le (drop (span n * (2 * i)) bytes) {i = span (suc n)} (omega (rest, span-suc n))
+    ∙ sym (take_of_length-le (drop (span n * (2 * i)) bytes) {i = span n} rest)
+
+mod _ (mode : Mode) where
+  -- Two nodes side by side and the one above them
+  pub join : (n i first : ℕ) (bytes : List ℕ)
+      → n < 54
+      → span n * suc (2 * i) < length bytes
+      → node mode (first + 2 ^ suc n * i) (slice (suc n) i bytes)
+        ≡ parent mode
+            (chaining_value (node mode (first + 2 ^ n * (2 * i)) (slice n (2 * i) bytes)))
+            (chaining_value (node mode (first + 2 ^ n * suc (2 * i)) (slice n (suc (2 * i)) bytes)))
+  join n i first bytes below more =
+      let it = slice (suc n) i bytes in
+      let long : span n < length it =
+        omega (length-take (span (suc n)) (drop (span (suc n) * i) bytes), length-drop (span (suc n) * i) bytes, more,
+          span-suc n, some_span n) in
+      let fits : length it ≤ span (suc n) =
+        omega (length-take (span (suc n)) (drop (span (suc n) * i) bytes)) in
+      let here : first + 2 ^ suc n * i ≡ first + 2 ^ n * (2 * i) = omega in
+      let there : first + 2 ^ suc n * i + 2 ^ n ≡ first + 2 ^ n * suc (2 * i) = omega in
+      split mode n (first + 2 ^ suc n * i) it below long fits
+      ∙ λ j. parent mode
+          (chaining_value (node mode (here j) (left_slice n i bytes j)))
+          (chaining_value (node mode (there j) (right_slice n i bytes j)))

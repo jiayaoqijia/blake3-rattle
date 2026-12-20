@@ -1,0 +1,237 @@
+-- Copyright 2026 The chacha20-rattle Authors
+-- Copyright 2026 The blake3-rattle Authors
+-- SPDX-License-Identifier: GPL-3.0-only
+
+-- Words and their bytes, and bytes that are written into a buffer.
+
+from Prim.Native.Nat use min, suc, ℕ, ◌*◌, ◌+◌, ◌-◌, ◌<◌, ◌^◌, ◌≤◌
+from Rattle.blake3.specs.Blake3 use block, both, word
+from Rattle.blake3.specs.Internal use paste, row_at, row_bytes
+from Rattle.core.specs.Numbers.Bits use little_endian, of_little_endian
+from native.List use
+    drop, drop-drop, drop-take, get_or, get_or-append, get_or-append_right, get_or-drop, get_or-eq_default,
+    get_or-replicate, get_or-take, length, length-append, length-drop, length-replicate, length-take_of_le, replicate,
+    take, take-append-drop, take-append_of_le, take-take, take_of_length-le
+from std.List use List, [], append-nil, append_assoc, ◌++◌, ◌∷◌
+from std.Logic use inl, inr, ◌⊎◌
+from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
+
+-- ---- Words
+
+-- A word by its bytes
+abbrev from_bytes : (byte : ℕ → ℕ) → ℕ
+from_bytes byte = byte 0 + 256 * (byte 1 + 256 * (byte 2 + 256 * byte 3))
+
+four_bytes : (bytes : List ℕ) → of_little_endian (take 4 bytes) ≡ from_bytes (λ j. get_or bytes j 0)
+four_bytes [] = refl
+four_bytes (a ∷ []) = omega
+four_bytes (a ∷ b ∷ []) = omega
+four_bytes (a ∷ b ∷ c ∷ []) = omega
+four_bytes (a ∷ b ∷ c ∷ d ∷ rest) = omega
+
+by_bytes : (at : ℕ) (bytes : List ℕ) → word at bytes ≡ from_bytes (λ j. get_or bytes (at + j) 0)
+unfolding word
+by_bytes at bytes = four_bytes (drop at bytes) ∙ λ i. from_bytes (λ j. get_or-drop at bytes j 0 i)
+
+-- A word depends on four bytes only. Those past the end count as 0.
+pub same_word : (p q : ℕ) (a b : List ℕ)
+    → ((j : ℕ) → j < 4 → get_or a (p + j) 0 ≡ get_or b (q + j) 0)
+    → word p a ≡ word q b
+same_word p q a b same =
+    let b0 = same 0 omega in
+    let b1 = same 1 omega in
+    let b2 = same 2 omega in
+    let b3 = same 3 omega in
+    by_bytes p a ∙ (λ i. b0 i + 256 * (b1 i + 256 * (b2 i + 256 * b3 i))) ∙ sym (by_bytes q b)
+
+-- And a block on 64
+pub same_block : (p q : ℕ) (a b : List ℕ)
+    → ((j : ℕ) → j < 64 → get_or a (p + j) 0 ≡ get_or b (q + j) 0)
+    → block p a ≡ block q b
+same_block p q a b same =
+    let at : (n : ℕ) → n + 4 ≤ 64 → word (p + n) a ≡ word (q + n) b = λ n fits.
+      same_word (p + n) (q + n) a b λ j below.
+        ap (λ m. get_or a m 0) omega ∙ same (n + j) omega ∙ ap (λ m. get_or b m 0) omega in
+    λ i. record {
+      w0 = same_word p q a b (λ j below. same j omega) i; w1 = at 4 omega i; w2 = at 8 omega i; w3 = at 12 omega i;
+      w4 = at 16 omega i; w5 = at 20 omega i; w6 = at 24 omega i; w7 = at 28 omega i;
+      w8 = at 32 omega i; w9 = at 36 omega i; w10 = at 40 omega i; w11 = at 44 omega i;
+      w12 = at 48 omega i; w13 = at 52 omega i; w14 = at 56 omega i; w15 = at 60 omega i;
+    }
+
+-- The block at `at` of a part of the text that starts at `from`
+pub block_within : (from size at : ℕ) (bytes : List ℕ)
+    → at + 64 ≤ size
+    → block at (take size (drop from bytes)) ≡ block (from + at) bytes
+block_within from size at bytes fits =
+    same_block at (from + at) (take size (drop from bytes)) bytes λ j below.
+      get_or-take size (drop from bytes) (at + j) 0 omega ∙ get_or-drop from bytes (at + j) 0
+      ∙ ap (λ m. get_or bytes m 0) omega
+
+-- ---- The bytes of words
+
+word_back : (x : ℕ) → x < 2 ^ 32 → of_little_endian (little_endian 4 x) ≡ x
+word_back x small = omega
+
+-- The bytes of a vector are those of its words, one after the other.
+pub bytes_in_rows : (words bytes : List ℕ)
+    → length bytes ≡ 4 * length words
+    → ((i : ℕ) → i < length words → take 4 (drop (4 * i) bytes) ≡ little_endian 4 (get_or words i 0))
+    → bytes ≡ row_bytes words
+bytes_in_rows [] [] long each = refl
+bytes_in_rows [] (b ∷ bytes) long each = absurd omega
+bytes_in_rows (w ∷ words) bytes long each =
+    let rest : length (drop 4 bytes) ≡ 4 * length words = omega (length-drop 4 bytes, long) in
+    let later : (i : ℕ)
+        → i < length words
+        → take 4 (drop (4 * i) (drop 4 bytes)) ≡ little_endian 4 (get_or words i 0) = λ i below.
+      let place : 4 + 4 * i ≡ 4 * suc i = omega in
+      ap (take 4) (drop-drop (4 * i) 4 bytes ∙ ap (λ n. drop n bytes) place) ∙ each (suc i) omega in
+    sym (take-append-drop 4 bytes)
+    ∙ λ i. each 0 omega i ++ bytes_in_rows words (drop 4 bytes) rest later i
+
+pub length-rows : (words : List ℕ) → length (row_bytes words) ≡ 4 * length words
+length-rows [] = refl
+length-rows (w ∷ words) =
+    length-append (little_endian 4 w) (row_bytes words) ∙ omega (length-rows words)
+
+spell : (a : List ℕ)
+    → length a ≡ 8
+    → a
+      ≡ [ get_or a 0 0, get_or a 1 0, get_or a 2 0, get_or a 3 0, get_or a 4 0, get_or a 5 0, get_or a 6 0,
+        get_or a 7 0 ]
+spell [] is = absurd omega
+spell (a0 ∷ []) is = absurd omega
+spell (a0 ∷ a1 ∷ []) is = absurd omega
+spell (a0 ∷ a1 ∷ a2 ∷ []) is = absurd omega
+spell (a0 ∷ a1 ∷ a2 ∷ a3 ∷ []) is = absurd omega
+spell (a0 ∷ a1 ∷ a2 ∷ a3 ∷ a4 ∷ []) is = absurd omega
+spell (a0 ∷ a1 ∷ a2 ∷ a3 ∷ a4 ∷ a5 ∷ []) is = absurd omega
+spell (a0 ∷ a1 ∷ a2 ∷ a3 ∷ a4 ∷ a5 ∷ a6 ∷ []) is = absurd omega
+spell (a0 ∷ a1 ∷ a2 ∷ a3 ∷ a4 ∷ a5 ∷ a6 ∷ a7 ∷ []) is = refl
+spell (a0 ∷ a1 ∷ a2 ∷ a3 ∷ a4 ∷ a5 ∷ a6 ∷ a7 ∷ x ∷ rest) is = absurd omega
+
+-- Eight words that are read at once
+pub row_is : (at : ℕ) (bytes copied words : List ℕ)
+    → copied ≡ take 32 (drop at bytes)
+    → length words ≡ 8
+    → ((i : ℕ) → i < 8 → get_or words i 0 < 2 ^ 32)
+    → ((i : ℕ) → i < 8 → take 4 (drop (4 * i) copied) ≡ little_endian 4 (get_or words i 0))
+    → words ≡ row_at at bytes
+unfolding word
+row_is at bytes copied words is_copied eight small each =
+    let lane : (i : ℕ) → i < 8 → get_or words i 0 ≡ word (at + 4 * i) bytes = λ i below.
+      sym (word_back (get_or words i 0) (small i below))
+      ∙ ap of_little_endian
+          (sym (each i below)
+            ∙ ap (λ it. take 4 (drop (4 * i) it)) is_copied
+            ∙ ap (take 4) (drop-take (4 * i) 32 (drop at bytes))
+            ∙ take-take 4 (32 - 4 * i) (drop (4 * i) (drop at bytes))
+            ∙ (λ j. take (shorter i below j) (drop-drop (4 * i) at bytes j))) in
+    let none : at + 0 ≡ at = omega in
+    spell words eight
+    ∙ λ i.
+      [ (lane 0 omega ∙ ap (λ n. word n bytes) none) i, lane 1 omega i, lane 2 omega i, lane 3 omega i,
+        lane 4 omega i, lane 5 omega i, lane 6 omega i, lane 7 omega i ]
+  where
+    shorter : (i : ℕ) → i < 8 → min 4 (32 - 4 * i) ≡ 4
+    shorter i below = omega
+
+-- Two rows of words make a block.
+pub rows_of_block : (at : ℕ) (bytes : List ℕ) → both (row_at at bytes) (row_at (at + 32) bytes) ≡ block at bytes
+rows_of_block at bytes =
+    let later : (p q : ℕ) → p ≡ q → word p bytes ≡ word q bytes = λ p q is. ap (λ n. word n bytes) is in
+    λ i. record {
+      w0 = word at bytes; w1 = word (at + 4) bytes; w2 = word (at + 8) bytes; w3 = word (at + 12) bytes;
+      w4 = word (at + 16) bytes; w5 = word (at + 20) bytes; w6 = word (at + 24) bytes; w7 = word (at + 28) bytes;
+      w8 = word (at + 32) bytes; w9 = later (at + 32 + 4) (at + 36) omega i; w10 = later (at + 32 + 8) (at + 40) omega
+        i;
+      w11 = later (at + 32 + 12) (at + 44) omega i; w12 = later (at + 32 + 16) (at + 48) omega i;
+      w13 = later (at + 32 + 20) (at + 52) omega i; w14 = later (at + 32 + 24) (at + 56) omega i;
+      w15 = later (at + 32 + 28) (at + 60) omega i;
+    }
+
+-- ---- Writing into a buffer
+
+pub length-paste : (at : ℕ) (old new : List ℕ)
+    → at + length new ≤ length old
+    → length (paste at old new) ≡ length old
+length-paste at old new fits =
+    length-append (take at old ++ new) (drop (at + length new) old)
+    ∙ ap (λ n. n + length (drop (at + length new) old)) (length-append (take at old) new)
+    ∙ omega (length-take_of_le at old omega, length-drop (at + length new) old, fits)
+
+-- The bytes up to the end of the new ones
+pub paste-front : (at : ℕ) (old new : List ℕ)
+    → at + length new ≤ length old
+    → take (at + length new) (paste at old new) ≡ take at old ++ new
+paste-front at old new fits =
+    take-append_of_le (at + length new) (take at old ++ new) (drop (at + length new) old) (omega long)
+    ∙ take_of_length-le (take at old ++ new) (omega long)
+  where
+    long : length (take at old ++ new) ≡ at + length new
+    long = length-append (take at old) new ∙ omega (length-take_of_le at old omega)
+
+pub zeros_are : (i : ℕ) → ◌≡◌ {A = ℕ} (get_or (replicate 64 0) i 0) 0
+zeros_are i =
+    let cases : (i < 64) ⊎ (64 ≤ i) = omega in
+    elim cases [
+      | inl inside ↦ get_or-replicate 0 0 64 inside
+      | inr past ↦ get_or-eq_default (replicate 64 0) 0 (omega (length-replicate {A = ℕ} 64 0, past))
+    ]
+
+-- What is left of a text, with zeros after it, where the text was
+pub padded_at : (from : ℕ) (bytes zeros padded : List ℕ)
+    → ((i : ℕ) → get_or zeros i 0 ≡ 0)
+    → length bytes ≤ from + 64
+    → length zeros ≡ 64
+    → padded ≡ paste 0 zeros (drop from bytes)
+    → block 0 padded ≡ block from bytes
+padded_at from bytes zeros padded none fits long is =
+    let rest : List ℕ = drop from bytes in
+    let size : length rest ≡ length bytes - from = length-drop from bytes in
+    same_block 0 from padded bytes λ j below.
+      let cases : (j < length rest) ⊎ (length rest ≤ j) = omega in
+      ap (λ it. get_or it (0 + j) 0) is
+      ∙ elim cases [
+          | inl inside ↦
+            get_or-append rest (drop (0 + length rest) zeros) 0 (0 + j) omega
+            ∙ get_or-drop from bytes (0 + j) 0 ∙ ap (λ n. get_or bytes n 0) omega
+          | inr past ↦
+            get_or-append_right rest (drop (0 + length rest) zeros) 0 (0 + j) omega
+            ∙ get_or-drop (0 + length rest) zeros (0 + j - length rest) 0
+            ∙ none (0 + length rest + (0 + j - length rest))
+            ∙ sym (get_or-eq_default bytes 0 (omega (size, past, fits, below)))
+        ]
+
+pub paste-nothing : (at : ℕ) (old : List ℕ) → paste at old [] ≡ old
+paste-nothing at old =
+    let none : at + 0 ≡ at = omega in
+    (λ i. append-nil (take at old) i ++ drop (none i) old) ∙ take-append-drop at old
+
+-- What is written right after `one` goes behind it.
+pub paste-more : (at place : ℕ) (old one two now : List ℕ)
+    → at + length one + length two ≤ length old
+    → place ≡ at + length one
+    → now ≡ paste place (paste at old one) two
+    → now ≡ paste at old (one ++ two)
+paste-more at place old one two now fits here is =
+    let front : take (at + length one) (paste at old one) ≡ take at old ++ one = paste-front at old one omega in
+    let size : length (take at old ++ one) ≡ at + length one =
+      length-append (take at old) one ∙ ap (λ n. n + length one) (length-take_of_le at old omega) in
+    let behind : drop (at + length one + length two) (paste at old one) ≡ drop (at + length (one ++ two)) old =
+      let all : at + length one + length two ≡ length (take at old ++ one) + length two = omega in
+      let sum : at + length one + length two ≡ at + length (one ++ two) = omega (length-append one two) in
+      ap (λ n. drop n (paste at old one)) all
+      ∙ sym (drop-drop (length two) (length (take at old ++ one)) (paste at old one))
+      ∙ ap (drop (length two)) (drop-front (take at old ++ one) (drop (at + length one) old))
+      ∙ drop-drop (length two) (at + length one) old
+      ∙ ap (λ n. drop n old) sum in
+    is
+    ∙ ap (λ n. paste n (paste at old one) two) here
+    ∙ (λ i. (front i ++ two) ++ behind i)
+    ∙ ap (λ it. it ++ drop (at + length (one ++ two)) old) (append_assoc (take at old) one two)
+  where
+    drop-front : (s t : List ℕ) → drop (length s) (s ++ t) ≡ t
+    drop-front [] t = refl
+    drop-front (x ∷ s) t = drop-front s t

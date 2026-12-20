@@ -1,0 +1,51 @@
+-- Copyright 2026 The openssl-rattle Authors
+-- Copyright 2026 The md-5-rattle Authors
+-- Copyright 2026 The blake3-rattle Authors
+-- SPDX-License-Identifier: GPL-3.0-only
+
+-- Elements of lists, and what two splits and a copy leave of a buffer.
+
+from Prim.Native.Nat use suc, ℕ, ◌%◌, ◌+◌, ◌<◌, ◌^◌
+from Rattle.blake3.specs.Internal use paste
+from native.List use drop, drop-drop, get_elem?, get_elem?-eq-get_or, get_or, length, take
+from std.List use List, append_assoc, ◌++◌
+from std.Option use some, some-injective
+from std.Path use ap, sym, ◌∙◌, ◌≡◌
+
+pub put-is : (old source new a a2 b b2 c2 d d2 : List ℕ) (at size : ℕ)
+    → size ≡ length source
+    → a ≡ take at old
+    → b ≡ drop at old
+    → new ≡ a2 ++ b2
+    → a2 ≡ a
+    → d ≡ drop size b
+    → b2 ≡ c2 ++ d2
+    → c2 ≡ source
+    → d2 ≡ d
+    → new ≡ paste at old source
+put-is old source new a a2 b b2 c2 d d2 at size is_size is_a is_b is_new is_a2 is_d is_b2 is_c2 is_d2 =
+    let rest : drop size b ≡ drop (at + length source) old =
+      ap (drop size) is_b ∙ drop-drop size at old ∙ ap (λ n. drop (at + n) old) is_size in
+    is_new
+    ∙ (λ i. (is_a2 ∙ is_a) i ++ (is_b2 ∙ (λ j. is_c2 j ++ (is_d2 ∙ is_d ∙ rest) j)) i)
+    ∙ sym (append_assoc (take at old) source (drop (at + length source) old))
+
+-- A `for` loop adds 1 in a machine word.
+pub next_is : {width : ℕ} → width ≡ 2 ^ 64 → (k : ℕ) → k < 128 → (k + 1) % width ≡ suc k
+next_is {width} wide k below = ap (λ w. (k + 1) % w) wide ∙ omega
+
+pub no_wrap : {width : ℕ} → width ≡ 2 ^ 64 → (n : ℕ) → n < 2 ^ 64 → n % width ≡ n
+no_wrap {width} wide n below = ap (λ w. n % w) wide ∙ omega
+
+-- ---- Elements
+
+pub item : {A : Type 0} (list : List A) (i : ℕ) (x y : A) → get_elem? list i ≡ some x → get_elem? list i ≡ some y → x
+  ≡ y
+item list i x y is_x is_y = some-injective x y (sym is_x ∙ is_y)
+
+pub got : {A : Type 0} (list : List A) (default : A) (i : ℕ) (x : A)
+    → i < length list
+    → get_elem? list i ≡ some x
+    → get_or list i default ≡ x
+got list default i x inside is = some-injective (get_or list i default) x
+  (sym (get_elem?-eq-get_or list default inside) ∙ is)

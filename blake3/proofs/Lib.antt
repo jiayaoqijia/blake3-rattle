@@ -1,0 +1,1750 @@
+-- Copyright 2026 The chacha20-rattle Authors
+-- Copyright 2026 The blake3-rattle Authors
+-- SPDX-License-Identifier: GPL-3.0-only
+
+-- The answers to the goals that the default tactic leaves.
+from RattleGenerated.Prelude use ThisTarget
+mod proofs ⦃this_target : ThisTarget⦄ where
+
+pub mod Bytes
+pub mod Chunks
+mod Definition
+pub mod Eight
+pub mod Entries
+pub mod Hashing
+pub mod Lanes
+pub mod Levels
+pub mod Output
+pub mod Pieces
+pub mod Shuffles
+pub mod Stack
+pub mod Steps
+pub mod Texts
+pub mod Tree
+
+from Prim.Native.Nat use bit_or, bit_xor, suc, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌, ◌≤◌
+from Rattle.blake3.crate.needs use
+    bytes-put-returns-goal, chunk-chunk-prove-goal, chunk-chunk-returns-goal, chunk-chunk-returns-then-left-eq64-goal,
+    chunk-full_blocks-loop-i-init-goal, chunk-full_blocks-loop-i-preserved-goal, chunk-full_blocks-returns-goal,
+    hash-impl-Hash-to_hex-invariant_of-result-goal, hash-impl-Hash-to_hex-loop-i-preserved-goal,
+    hash-impl-Hash-to_hex-returns-goal, hash-impl-PartialEq-for-Hash-eq-returns-goal, hash-read-loop-i-preserved-goal,
+    hash-read-returns-goal, hash-read-returns-then-low-gt15-goal, hash-value-returns-goal,
+    hasher-impl-Hasher-absorb-invariant_of-self-2-goal,
+    hasher-impl-Hasher-absorb-push-else-height-eq0-2-requires-goal,
+    hasher-impl-Hasher-absorb-push-else-height-eq0-requires-goal, hasher-impl-Hasher-absorb-push-requires-goal,
+    hasher-impl-Hasher-absorb-push-then-height-eq0-requires-goal, hasher-impl-Hasher-absorb-returns-goal,
+    hasher-impl-Hasher-absorb-returns-then-len-room-goal, hasher-impl-Hasher-absorb-subtrees-init-goal,
+    hasher-impl-Hasher-absorb-subtrees-preserved-goal, hasher-impl-Hasher-top-loop-skip-init-goal,
+    hasher-impl-Hasher-top-loop-skip-preserved-goal, hasher-impl-Hasher-top-returns-goal,
+    hasher-impl-Hasher-top-returns-then-len-eq0-goal, hasher-root-returns-goal,
+    hasher-root-returns-then-len-le1024-goal, hasher-root-returns-then-len-le131072-goal, lanes-blocks-returns-goal,
+    lanes-both-returns-goal, lanes-chained-returns-goal, lanes-chunks-loop-i-init-goal,
+    lanes-chunks-loop-i-preserved-goal, lanes-chunks-returns-goal, lanes-columns-returns-goal,
+    lanes-eight_same-returns-goal, lanes-output_blocks-loop-k-init-goal, lanes-output_blocks-loop-k-preserved-goal,
+    lanes-parents-returns-goal, lanes-places-loop-k-init-goal, lanes-places-loop-k-preserved-goal,
+    lanes-places-returns-clause-all-goal, lanes-put-loop-k-preserved-goal, lanes-put_row-returns-goal,
+    lanes-round-returns-goal, lanes-rounds-returns-goal, lanes-stirred-returns-goal, mix-mix-returns-goal,
+    mix-plus-returns-goal, mix-xor_turn12-returns-goal, mix-xor_turn16-returns-goal, mix-xor_turn7-returns-goal,
+    mix-xor_turn8-returns-goal, node-chained-returns-goal, node-impl-Node-digest-returns-goal,
+    node-impl-Node-output_block-returns-goal, node-put_row-returns-goal, node-row-returns-goal,
+    node-word-returns-goal, one-mix-returns-goal, one-plus-returns-goal, one-round-returns-goal,
+    one-rounds-returns-goal, one-xor_turn12-returns-goal, one-xor_turn16-returns-goal, one-xor_turn7-returns-goal,
+    one-xor_turn8-returns-goal, output-impl-OutputReader-fill-loop-at-init-goal,
+    output-impl-OutputReader-fill-loop-at-preserved-goal, output-impl-OutputReader-fill-returns-clause-bytes-goal,
+    stack-impl-Stack-get-overflow_sub-len-2-goal, stack-impl-Stack-get-returns-goal,
+    stack-impl-Stack-len-returns-goal, stack-impl-Stack-push-returns-goal,
+    stack-impl-Stack-settle-in_bounds-self-heights-2-goal, stack-impl-Stack-settle-in_bounds-self-heights-goal,
+    stack-impl-Stack-settle-invariant_of-self-goal, stack-impl-Stack-settle-joins-init-goal,
+    stack-impl-Stack-settle-joins-preserved-goal, stack-impl-Stack-settle-joins-smaller-goal,
+    stack-impl-Stack-settle-overflow_add-heights-goal, stack-impl-Stack-settle-overflow_sub-len-goal,
+    stack-impl-Stack-settle-overflow_sub-len-then-heights-heights-2-goal,
+    stack-impl-Stack-settle-overflow_sub-len-then-heights-heights-3-goal,
+    stack-impl-Stack-settle-overflow_sub-len-then-heights-heights-4-goal,
+    stack-impl-Stack-settle-overflow_sub-len-then-heights-heights-5-goal,
+    stack-impl-Stack-settle-overflow_sub-len-then-heights-heights-goal,
+    stack-impl-Stack-settle-overflow_sub-len-then-len-gt1-goal, stack-impl-Stack-settle-returns-clause-stands-goal,
+    stack-impl-Stack-settle-returns-clause-strict-goal, stack-impl-Stack-settle-returns-clause-weight-goal,
+    stack-impl-Stack-top_height-returns-goal, wide-halves-loop-n-preserved-goal, wide-halves-returns-goal,
+    wide-leaves-eights-preserved-goal, wide-leaves-ones-preserved-goal, wide-leaves-returns-clause-level-goal,
+    wide-pair_up-eights-preserved-goal, wide-pair_up-ones-preserved-goal,
+    wide-pair_up-returns-then-pairs-n-clause-odd-goal, wide-pair_up-returns-then-pairs-n-clause-pairs-goal
+from Rattle.blake3.crate.proofs.Bytes use
+    block_within, bytes_in_rows, length-rows, padded_at, paste-nothing, row_is, rows_of_block, zeros_are
+from Rattle.blake3.crate.proofs.Chunks use chunk_is, more_blocks, one_block
+from Rattle.blake3.crate.proofs.Eight use
+    all_places, full_chunk, next_block, next_place, one_place, place_one, same_values
+from Rattle.blake3.crate.proofs.Entries use
+    entry_at, join_of, length-entries, low_enough, pushed, room_left, same_weight, settled, still_loose, still_stands
+from Rattle.blake3.crate.proofs.Hashing use
+    Folding, Follows, Going, begins, ends, filled, from_first, from_kept, go_one, go_settled, go_two, last_down,
+    of_halves, only_kept, raised, start_empty, start_full, step_down
+from Rattle.blake3.crate.proofs.Lanes use
+    lane_of_zip, shl, shr, splatted, turn_12, turn_16, turn_7, turn_8, xor_turn_by
+from Rattle.blake3.crate.proofs.Levels use
+    last_leaf, level_up, lowest, more_leaves, more_pairs, one_leaf, one_pair, two_left
+from Rattle.blake3.crate.proofs.Output use digest_is, four_rows, in_a_block, more_output
+from Rattle.blake3.crate.proofs.Pieces use got, item, next_is, no_wrap, put-is
+from Rattle.blake3.crate.proofs.Shuffles use
+    back, by_1, by_2, by_3, crossed, four, from_fours, from_twos, front, is_by_1, is_by_2, is_by_3, lanes, spell,
+    spell4, swizzled, turned
+from Rattle.blake3.crate.proofs.Stack use joined, strict-loose
+from Rattle.blake3.crate.proofs.Steps use mix_by, round_by, seven
+from Rattle.blake3.crate.proofs.Texts use
+    Written, all_written, each_byte, hex_utf8, high_digit, low_digit, read_all, read_bad, read_two, write_two
+from Rattle.blake3.crate.proofs.Tree use is_chunk
+from Rattle.blake3.specs.Blake3 use
+    Mode, Node, Words, add, block, both, chain, chaining_value, chunk_node, compress, digest, finish, first_half, g,
+    node, opening, output, output_block, parent, root, round, rounds, serialize, start, word
+from Rattle.blake3.specs.Hex use bytes, equal, to_hex, value
+from Rattle.blake3.specs.Incremental use After, Entry, Hasher, Loose, Sound, Stands, Strict, count, weight
+from Rattle.blake3.specs.Internal use
+    Halves, Level, Rows, column, lane_of, paste, row_at, row_bytes, state_in, state_of, value_in
+from Rattle.blake3.specs.Lemmas use length-output
+from Rattle.core.specs.Lemmas.Auto use auto
+from Rattle.core.specs.Numbers.Bits use of_little_endian
+from native.List use
+    drop, drop_of_length-le, get_elem?, get_or, get_or-set-ne, get_or-set_same, length, length-drop, length-replicate,
+    length-take, length-take_of_le, replicate, take, take_of_length-le
+from native.Nat use pow-le-pow_right
+from std.List use List, [], append-nil, zip_with, ◌++◌, ◌∷◌
+from std.Logic use inl, inr, ◌⊎◌
+from std.Option use none, some
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+pub ruleset default_tactic = (auto)
+
+-- ---- `mix.rt`
+
+pub mix-plus-returns {𝓁} : mix-plus-returns-goal {𝓁}
+mix-plus-returns known k =
+    ap (λ it. get_or it k 0) known.add.ensures.value
+    ∙ lane_of_zip add refl known.args.a known.args.b k (known.ranges.a-length ∙ sym known.ranges.b-length)
+
+pub mix-xor_turn16-returns {𝓁} : mix-xor_turn16-returns-goal {𝓁}
+mix-xor_turn16-returns known =
+    xor_turn_by 8 16 16 bit_or refl refl refl turn_16 known.args.a known.args.b known.bitxor-x.result known.shl.result
+      known.shr.result known.bitor.result known.ranges.a-length known.ranges.b-length known.bitxor-x.ensures.value
+      (known.shl.ensures.value ∙ ap (zip_with shl known.bitxor-x.result) known.splat.ensures.value)
+      (known.shr.ensures.value ∙ ap (zip_with shr known.bitxor-x.result) known.splat-2.ensures.value)
+      known.bitor.ensures.value known.bitxor-x.range-length known.shl.range-length known.shr.range-length
+      known.bitxor-x.range-lanes
+
+pub mix-xor_turn12-returns {𝓁} : mix-xor_turn12-returns-goal {𝓁}
+mix-xor_turn12-returns known =
+    xor_turn_by 8 20 12 add refl refl refl turn_12 known.args.a known.args.b known.bitxor-x.result known.shl.result
+      known.shr.result known.add.result known.ranges.a-length known.ranges.b-length known.bitxor-x.ensures.value
+      (known.shl.ensures.value ∙ ap (zip_with shl known.bitxor-x.result) known.splat.ensures.value)
+      (known.shr.ensures.value ∙ ap (zip_with shr known.bitxor-x.result) known.splat-2.ensures.value)
+      known.add.ensures.value known.bitxor-x.range-length known.shl.range-length known.shr.range-length
+      known.bitxor-x.range-lanes
+
+pub mix-xor_turn8-returns {𝓁} : mix-xor_turn8-returns-goal {𝓁}
+mix-xor_turn8-returns known =
+    xor_turn_by 8 24 8 bit_or refl refl refl turn_8 known.args.a known.args.b known.bitxor-x.result known.shl.result
+      known.shr.result known.bitor.result known.ranges.a-length known.ranges.b-length known.bitxor-x.ensures.value
+      (known.shl.ensures.value ∙ ap (zip_with shl known.bitxor-x.result) known.splat.ensures.value)
+      (known.shr.ensures.value ∙ ap (zip_with shr known.bitxor-x.result) known.splat-2.ensures.value)
+      known.bitor.ensures.value known.bitxor-x.range-length known.shl.range-length known.shr.range-length
+      known.bitxor-x.range-lanes
+
+pub mix-xor_turn7-returns {𝓁} : mix-xor_turn7-returns-goal {𝓁}
+mix-xor_turn7-returns known =
+    xor_turn_by 8 25 7 add refl refl refl turn_7 known.args.a known.args.b known.bitxor-x.result known.shl.result
+      known.shr.result known.add.result known.ranges.a-length known.ranges.b-length known.bitxor-x.ensures.value
+      (known.shl.ensures.value ∙ ap (zip_with shl known.bitxor-x.result) known.splat.ensures.value)
+      (known.shr.ensures.value ∙ ap (zip_with shr known.bitxor-x.result) known.splat-2.ensures.value)
+      known.add.ensures.value known.bitxor-x.range-length known.shl.range-length known.shr.range-length
+      known.bitxor-x.range-lanes
+
+pub mix-mix-returns {𝓁} : mix-mix-returns-goal {𝓁}
+mix-mix-returns known k =
+    mix_by _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ (known.plus.ensures.value k) (known.plus-a1.ensures.value k)
+      (known.xor_turn16-d1.ensures.value k) (known.plus-c1.ensures.value k) (known.xor_turn12-b1.ensures.value k)
+      (known.plus-2.ensures.value k) (known.plus-a2.ensures.value k) (known.xor_turn8-d2.ensures.value k)
+      (known.plus-c2.ensures.value k) (known.xor_turn7-b2.ensures.value k)
+
+-- ---- `one.rt`
+
+pub one-plus-returns {𝓁} : one-plus-returns-goal {𝓁}
+one-plus-returns known k =
+    ap (λ it. get_or it k 0) known.add.ensures.value
+    ∙ lane_of_zip add refl known.args.a known.args.b k (known.ranges.a-length ∙ sym known.ranges.b-length)
+
+pub one-xor_turn16-returns {𝓁} : one-xor_turn16-returns-goal {𝓁}
+one-xor_turn16-returns known =
+    xor_turn_by 4 16 16 bit_or refl refl refl turn_16 known.args.a known.args.b known.bitxor-x.result known.shl.result
+      known.shr.result known.bitor.result known.ranges.a-length known.ranges.b-length known.bitxor-x.ensures.value
+      (known.shl.ensures.value ∙ ap (zip_with shl known.bitxor-x.result) known.splat.ensures.value)
+      (known.shr.ensures.value ∙ ap (zip_with shr known.bitxor-x.result) known.splat-2.ensures.value)
+      known.bitor.ensures.value known.bitxor-x.range-length known.shl.range-length known.shr.range-length
+      known.bitxor-x.range-lanes
+
+pub one-xor_turn12-returns {𝓁} : one-xor_turn12-returns-goal {𝓁}
+one-xor_turn12-returns known =
+    xor_turn_by 4 20 12 add refl refl refl turn_12 known.args.a known.args.b known.bitxor-x.result known.shl.result
+      known.shr.result known.add.result known.ranges.a-length known.ranges.b-length known.bitxor-x.ensures.value
+      (known.shl.ensures.value ∙ ap (zip_with shl known.bitxor-x.result) known.splat.ensures.value)
+      (known.shr.ensures.value ∙ ap (zip_with shr known.bitxor-x.result) known.splat-2.ensures.value)
+      known.add.ensures.value known.bitxor-x.range-length known.shl.range-length known.shr.range-length
+      known.bitxor-x.range-lanes
+
+pub one-xor_turn8-returns {𝓁} : one-xor_turn8-returns-goal {𝓁}
+one-xor_turn8-returns known =
+    xor_turn_by 4 24 8 bit_or refl refl refl turn_8 known.args.a known.args.b known.bitxor-x.result known.shl.result
+      known.shr.result known.bitor.result known.ranges.a-length known.ranges.b-length known.bitxor-x.ensures.value
+      (known.shl.ensures.value ∙ ap (zip_with shl known.bitxor-x.result) known.splat.ensures.value)
+      (known.shr.ensures.value ∙ ap (zip_with shr known.bitxor-x.result) known.splat-2.ensures.value)
+      known.bitor.ensures.value known.bitxor-x.range-length known.shl.range-length known.shr.range-length
+      known.bitxor-x.range-lanes
+
+pub one-xor_turn7-returns {𝓁} : one-xor_turn7-returns-goal {𝓁}
+one-xor_turn7-returns known =
+    xor_turn_by 4 25 7 add refl refl refl turn_7 known.args.a known.args.b known.bitxor-x.result known.shl.result
+      known.shr.result known.add.result known.ranges.a-length known.ranges.b-length known.bitxor-x.ensures.value
+      (known.shl.ensures.value ∙ ap (zip_with shl known.bitxor-x.result) known.splat.ensures.value)
+      (known.shr.ensures.value ∙ ap (zip_with shr known.bitxor-x.result) known.splat-2.ensures.value)
+      known.add.ensures.value known.bitxor-x.range-length known.shl.range-length known.shr.range-length
+      known.bitxor-x.range-lanes
+
+pub one-mix-returns {𝓁} : one-mix-returns-goal {𝓁}
+one-mix-returns known k =
+    mix_by _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ (known.plus.ensures.value k) (known.plus-a1.ensures.value k)
+      (known.xor_turn16-d1.ensures.value k) (known.plus-c1.ensures.value k) (known.xor_turn12-b1.ensures.value k)
+      (known.plus-2.ensures.value k) (known.plus-a2.ensures.value k) (known.xor_turn8-d2.ensures.value k)
+      (known.plus-c2.ensures.value k) (known.xor_turn7-b2.ensures.value k)
+
+pub one-round-returns {𝓁} : one-round-returns-goal {𝓁}
+one-round-returns known =
+    let s : Rows =
+      record { a = known.fields_of-s.a; b = known.fields_of-s.b; c = known.fields_of-s.c; d = known.fields_of-s.d } in
+    let m : Words = record {
+      w0 = known.fields_of-m.w0; w1 = known.fields_of-m.w1; w2 = known.fields_of-m.w2; w3 = known.fields_of-m.w3;
+      w4 = known.fields_of-m.w4; w5 = known.fields_of-m.w5; w6 = known.fields_of-m.w6; w7 = known.fields_of-m.w7;
+      w8 = known.fields_of-m.w8; w9 = known.fields_of-m.w9; w10 = known.fields_of-m.w10; w11 = known.fields_of-m.w11;
+      w12 = known.fields_of-m.w12; w13 = known.fields_of-m.w13; w14 = known.fields_of-m.w14; w15
+        = known.fields_of-m.w15;
+    } in
+    let one = known.mix-a1 in
+    let two = known.mix-a3 in
+    let b2 = known.b2.is ∙ is_by_1 one.result.1 one.range-field-1-length in
+    let c2 = known.c2.is ∙ is_by_2 one.result.2 one.range-field-2-length in
+    let d2 = known.d2.is ∙ is_by_3 one.result.3 one.range-field-3-length in
+    let b4 = known.b4.is ∙ is_by_3 two.result.1 two.range-field-1-length in
+    let c4 = known.c4.is ∙ is_by_2 two.result.2 two.range-field-2-length in
+    let d4 = known.d4.is ∙ is_by_1 two.result.3 two.range-field-3-length in
+    let first : (k : ℕ)
+        → (lane_of one.result.0 k, lane_of one.result.1 k, lane_of one.result.2 k, lane_of one.result.3 k)
+          ≡ g (lane_of s.a k) (lane_of s.b k) (lane_of s.c k) (lane_of s.d k) (lane_of [ m.w0, m.w2, m.w4, m.w6 ] k)
+              (lane_of [ m.w1, m.w3, m.w5, m.w7 ] k) = λ k.
+      one.ensures.value k
+      ∙ λ i. g (lane_of s.a k) (lane_of s.b k) (lane_of s.c k) (lane_of s.d k)
+        (lane_of (known.from_array-x.ensures.value i) k) (lane_of (known.from_array-y.ensures.value i) k) in
+    let second : (k : ℕ)
+        → (lane_of two.result.0 k, lane_of two.result.1 k, lane_of two.result.2 k, lane_of two.result.3 k)
+          ≡ g (lane_of one.result.0 k) (lane_of (swizzled by_1 one.result.1) k) (lane_of (swizzled by_2 one.result.2) k)
+              (lane_of (swizzled by_3 one.result.3) k) (lane_of [ m.w8, m.w10, m.w12, m.w14 ] k)
+              (lane_of [ m.w9, m.w11, m.w13, m.w15 ] k) = λ k.
+      two.ensures.value k
+      ∙ λ i. g (lane_of one.result.0 k) (lane_of (b2 i) k) (lane_of (c2 i) k) (lane_of (d2 i) k)
+        (lane_of (known.from_array-z.ensures.value i) k) (lane_of (known.from_array-w.ensures.value i) k) in
+    (λ i. state_of (record { a = two.result.0; b = b4 i; c = c4 i; d = d4 i }))
+    ∙ round_by (state_of s) m _ _ _ _ _ _ _ _ (first 0) (first 1) (first 2) (first 3) (second 0) (second 1) (second 2)
+        (second 3)
+    ∙ λ i. round (state_of (sym known.fields_of-s.is i)) (sym known.fields_of-m.is i)
+
+pub one-rounds-returns {𝓁} : one-rounds-returns-goal {𝓁}
+one-rounds-returns known =
+    seven _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ known.permuted-m2.ensures.value known.permuted-m3.ensures.value
+      known.permuted-m4.ensures.value known.permuted-m5.ensures.value known.permuted-m6.ensures.value
+      known.permuted-m7.ensures.value known.round-s1.ensures.value known.round-s2.ensures.value
+      known.round-s3.ensures.value known.round-s4.ensures.value known.round-s5.ensures.value
+      known.round-s6.ensures.value known.round.ensures.value
+
+-- ---- `node.rt`
+
+pub node-word-returns {𝓁} : node-word-returns-goal {𝓁}
+unfolding word
+node-word-returns known =
+    known.from_le_bytes.ensures.value.0 ∙ ap of_little_endian known.copy_chunk_at.ensures.value
+
+pub node-row-returns {𝓁} : node-row-returns-goal {𝓁}
+node-row-returns known =
+    row_is known.args.at known.args.bytes.now known.from_array.result known.from_le_bytes.result
+      (known.from_array.ensures.value ∙ known.copy_chunk_at.ensures.value) known.from_le_bytes.range-length
+      known.from_le_bytes.range-lanes known.from_le_bytes.ensures.value
+
+pub node-chained-returns {𝓁} : node-chained-returns-goal {𝓁}
+unfolding compress zip_with
+node-chained-returns known =
+    let v = known.fields_of-v in
+    let r = known.ranges-fields_of-v in
+    let node : Node = record {
+      h = known.args.h.0 ++ known.args.h.1; m = known.args.m.now; t = known.args.t; b = known.args.b; d = known.args.d;
+    } in
+    let is : state_of (record { a = v.a; b = v.b; c = v.c; d = v.d }) ≡ rounds 7 (start node) node.m =
+      ap state_of (sym v.is) ∙ known.stirred-v.ensures.value in
+    (λ i. known.bitxor.ensures.value i ++ known.bitxor-2.ensures.value i)
+    ∙ (λ i. zip_with bit_xor (spell4 v.a r.v-a-length i) (spell4 v.c r.v-c-length i)
+      ++ zip_with bit_xor (spell4 v.b r.v-b-length i) (spell4 v.d r.v-d-length i))
+    ∙ λ i. first_half (finish node.h (is i))
+
+pub node-put_row-returns {𝓁} : node-put_row-returns-goal {𝓁}
+node-put_row-returns known =
+    let row = known.args.row in
+    let new = known.chunk_at_mut.result.new in
+    let is : new ≡ row_bytes row =
+      known.end-value ∙ known.to_array-chunk_at_mut.ensures.value
+      ∙ bytes_in_rows row known.to_le_bytes.result
+          (known.to_le_bytes.range-length ∙ ap (λ n. 4 * n) (sym known.ranges.row-length))
+          (λ i below. known.to_le_bytes.ensures.value i (omega (below, known.ranges.row-length))) in
+    let long : length new ≡ 16 = ap length known.end-value ∙ known.to_array-chunk_at_mut.range-length in
+    known.chunk_at_mut.ensures.after long
+    ∙ ap (λ n. take known.args.at known.args.out.old ++ new ++ drop (known.args.at + n) known.args.out.old) (sym long)
+    ∙ ap (paste known.args.at known.args.out.old) is
+
+pub node-impl-Node-output_block-returns {𝓁} : node-impl-Node-output_block-returns-goal {𝓁}
+unfolding compress serialize zip_with replicate
+node-impl-Node-output_block-returns known =
+    let v = known.fields_of-v in
+    let r = known.ranges-fields_of-v in
+    let h = known.pair-h.result in
+    let self = known.fields_of-self in
+    let d : ℕ = bit_or self.d 8 in
+    let h0 = spell4 h.0 known.pair-h.range-field-0-length in
+    let h1 = spell4 h.1 known.pair-h.range-field-1-length in
+    let is : state_of (record { a = v.a; b = v.b; c = v.c; d = v.d })
+        ≡ rounds 7 (start (record { h = h.0 ++ h.1; m = self.m; t = known.args.number; b = self.b; d = d })) self.m =
+      ap state_of (sym v.is)
+      ∙ known.stirred-v.ensures.value
+      ∙ ap (λ m. rounds 7 (start (record { h = h.0 ++ h.1; m = m; t = known.args.number; b = self.b; d = d })) m)
+          known.words.ensures.value in
+    let long : (row : List ℕ) → length row ≡ 4 → length (row_bytes row) ≡ 16 = λ row four.
+      length-rows row ∙ omega four in
+    four_rows (replicate 64 0) known.borrow-put_row.new known.borrow-put_row-2.new known.borrow-put_row-3.new
+      known.borrow-put_row-4.new (row_bytes known.bitxor.result) (row_bytes known.bitxor-2.result)
+      (row_bytes known.bitxor-3.result) (row_bytes known.bitxor-4.result) refl
+      known.ranges-returned-bytes.bytes-length known.ranges-returned-bytes-2.bytes-length
+      known.ranges-returned-bytes-3.bytes-length known.ranges-returned-bytes-4.bytes-length
+      (long known.bitxor.result known.bitxor.range-length) (long known.bitxor-2.result known.bitxor-2.range-length)
+      (long known.bitxor-3.result known.bitxor-3.range-length) (long known.bitxor-4.result known.bitxor-4.range-length)
+      known.put_row.ensures.value known.put_row-2.ensures.value known.put_row-3.ensures.value
+      known.put_row-4.ensures.value
+    ∙ (λ i. ((row_bytes (known.bitxor.ensures.value i) ++ row_bytes (known.bitxor-2.ensures.value i))
+      ++ row_bytes (known.bitxor-3.ensures.value i))
+      ++ row_bytes (known.bitxor-4.ensures.value i))
+    ∙ (λ i. ((row_bytes (zip_with bit_xor (spell4 v.a r.v-a-length i) (spell4 v.c r.v-c-length i))
+      ++ row_bytes (zip_with bit_xor (spell4 v.b r.v-b-length i) (spell4 v.d r.v-d-length i)))
+      ++ row_bytes (zip_with bit_xor (spell4 v.c r.v-c-length i) (h0 i)))
+      ++ row_bytes (zip_with bit_xor (spell4 v.d r.v-d-length i) (h1 i)))
+    ∙ (λ i. serialize (finish (sym h0 i ++ sym h1 i) (is i)))
+    ∙ (λ i. serialize
+      (compress
+        (record { h = known.pair-h.ensures.value i; m = self.m; t = known.args.number; b = self.b; d = d })))
+    ∙ λ i. output_block (sym self.is i) known.args.number
+
+pub node-impl-Node-digest-returns {𝓁} : node-impl-Node-digest-returns-goal {𝓁}
+node-impl-Node-digest-returns known =
+    let words = known.from_array.result in
+    known.to_array.ensures.value
+    ∙ bytes_in_rows words known.to_le_bytes.result
+        (known.to_le_bytes.range-length ∙ ap (λ n. 4 * n) (sym known.from_array.range-length))
+        (λ i below. known.to_le_bytes.ensures.value i (omega (below, known.from_array.range-length)))
+    ∙ ap row_bytes (known.from_array.ensures.value ∙ known.chained_alone-words.ensures.value)
+    ∙ sym (digest_is _)
+    ∙ λ i. output (sym known.fields_of-self.is i) 0 32
+
+-- ---- `bytes.rt`
+
+pub bytes-put-returns {𝓁} : bytes-put-returns-goal {𝓁}
+bytes-put-returns known =
+    known.end-target
+    ∙ put-is known.args.target.old known.args.source.now known.borrow-split_at_mut.new
+        known.split_at_mut.result.0.old known.split_at_mut.result.0.new
+        known.split_at_mut.result.1.old known.split_at_mut.result.1.new
+        known.split_at_mut-2.result.0.new known.split_at_mut-2.result.1.old
+        known.split_at_mut-2.result.1.new known.args.at known.len.result known.len.ensures.value
+        known.split_at_mut.ensures.front known.split_at_mut.ensures.rest
+        known.split_at_mut.ensures.writes_back known.end-value-2.0 known.split_at_mut-2.ensures.rest
+        (known.end-value-2.1.0 ∙ known.split_at_mut-2.ensures.writes_back)
+        (known.end-value.0 ∙ known.copy_from_slice.ensures.value) known.end-value.1.0
+
+-- ---- `chunk.rt`
+
+pub chunk-full_blocks-loop-i-init {𝓁} : chunk-full_blocks-loop-i-init-goal {𝓁}
+unfolding chain
+chunk-full_blocks-loop-i-init known =
+    let mode = known.fields_of-mode in
+    (omega, known.pair-h.ensures.value ∙ ap (λ it. it.key) (sym mode.is),
+    known.d.is ∙ ap (λ it. opening it 0) (sym mode.is))
+
+pub chunk-full_blocks-loop-i-preserved {𝓁} : chunk-full_blocks-loop-i-preserved-goal {𝓁}
+unfolding chain
+chunk-full_blocks-loop-i-preserved known =
+    let so_far = known.loop-i.invariant in
+    let mode = known.args.mode.now in
+    let i = known.loop-i.i in
+    let next : suc i ≡ known.i.result = omega only (known.i.is) in
+    (omega only (known.i.is, known.loop-i-test.is),
+    known.chained-h.ensures.value
+    ∙ (λ j. chaining_value
+      (record {
+        h = so_far.1 j; m = known.block.ensures.value j; t = known.args.index; b = 64; d = so_far.2 j;
+      }))
+    ∙ ap (chain mode known.args.index known.args.bytes.now) next,
+    ap (λ it. it.flags) (sym known.fields_of-mode.is) ∙ ap (opening mode) next)
+
+pub chunk-full_blocks-returns {𝓁} : chunk-full_blocks-returns-goal {𝓁}
+chunk-full_blocks-returns known =
+    let so_far = known.loop-i.invariant in
+    let all : known.loop-i.i ≡ known.args.count = omega only (so_far.0, known.loop-i-test.is) in
+    known.joined.ensures.value ∙ so_far.1 ∙ ap (chain known.args.mode.now known.args.index known.args.bytes.now) all
+
+pub chunk-chunk-prove {𝓁} : chunk-chunk-prove-goal {𝓁}
+chunk-chunk-prove known =
+    let mode = known.args.mode.now in
+    let is = known.fields_of-mode.is in
+    let bytes = known.args.bytes.now in
+    let now = known.if-len-gt64 in
+    elim now.branch [
+      | inl way ↦
+        more_blocks mode known.args.index bytes now.h now.full now.d
+          (omega only (way.if-len-gt64.is, known.len.ensures.value))
+          (way.full-is ∙ way.full.is ∙ ap (λ n. (n - 1) / 64) way.len-then-len-gt64.ensures.value)
+          (way.h-is ∙ way.full_blocks-h.ensures.value
+            ∙ ap (chain mode known.args.index bytes) (sym way.full-is))
+          (way.d-is ∙ way.d-2.is ∙ ap (λ it. bit_or it.flags 2) (sym is))
+      | inr way ↦
+        one_block mode known.args.index bytes now.h now.full now.d
+          (omega only (way.if-len-gt64.is, known.len.ensures.value)) way.full-is
+          (way.h-is ∙ ap (λ it. it.key) (sym is))
+          (way.d-is ∙ known.d.is ∙ ap (λ it. bit_or (bit_or it.flags 1) 2) (sym is))
+    ]
+
+pub chunk-chunk-returns {𝓁} : chunk-chunk-returns-goal {𝓁}
+chunk-chunk-returns known =
+    let mode = known.args.mode.now in
+    let bytes = known.args.bytes.now in
+    let now = known.if-len-gt64 in
+    chunk_is mode known.args.index bytes now.h now.full known.left.result now.d known.read-2.result known.prove
+      (known.read-2.ensures.value
+        ∙ padded_at (64 * now.full) bytes (replicate 64 0) known.borrow-put.new zeros_are
+            (omega only (known.prove.blocks)) (length-replicate 64 0)
+            (known.put.ensures.value ∙ ap (paste 0 (replicate 64 0)) known.split_at.ensures.rest))
+      (known.left.is ∙ ap (λ n. n - 64 * now.full) known.len-2.ensures.value)
+
+pub chunk-chunk-returns-then-left-eq64 {𝓁} : chunk-chunk-returns-then-left-eq64-goal {𝓁}
+chunk-chunk-returns-then-left-eq64 known =
+    let now = known.if-len-gt64 in
+    chunk_is known.args.mode.now known.args.index known.args.bytes.now now.h now.full 64 now.d known.read.result
+      known.prove known.read.ensures.value
+      (sym known.if-left-eq64.is ∙ known.left.is ∙ ap (λ n. n - 64 * now.full) known.len-2.ensures.value)
+
+-- ---- `lanes.rt`
+
+pub lanes-round-returns {𝓁} : lanes-round-returns-goal {𝓁}
+lanes-round-returns known k =
+    round_by _ _ _ _ _ _ _ _ _ _ (known.mix-a0.ensures.value k) (known.mix-a1.ensures.value k)
+      (known.mix-a2.ensures.value k) (known.mix-a3.ensures.value k) (known.mix-w0.ensures.value k)
+      (known.mix-w1.ensures.value k) (known.mix-w2.ensures.value k) (known.mix-w3.ensures.value k)
+    ∙ λ i. round (state_in lane_of (sym known.fields_of-s.is i) k)
+        (state_in (λ word. lane_of word.now) (sym known.fields_of-m.is i) k)
+
+pub lanes-rounds-returns {𝓁} : lanes-rounds-returns-goal {𝓁}
+lanes-rounds-returns known k =
+    seven _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ (known.permuted-m2.ensures.value k) (known.permuted-m3.ensures.value k)
+      (known.permuted-m4.ensures.value k) (known.permuted-m5.ensures.value k) (known.permuted-m6.ensures.value k)
+      (known.permuted-m7.ensures.value k) (known.round-s1.ensures.value k) (known.round-s2.ensures.value k)
+      (known.round-s3.ensures.value k) (known.round-s4.ensures.value k) (known.round-s5.ensures.value k)
+      (known.round-s6.ensures.value k) (known.round.ensures.value k)
+    ∙ λ i. rounds 7 (state_in lane_of known.args.s.now k) (state_in lane_of (sym known.fields_of-m.is i) k)
+
+pub lanes-stirred-returns {𝓁} : lanes-stirred-returns-goal {𝓁}
+lanes-stirred-returns known k t below low high =
+    let h = known.fields_of-h in
+    let m : Words = state_in lane_of known.args.m.now k in
+    known.rounds.ensures.value k
+    ∙ (λ i. rounds 7
+      (record {
+        w0 = lane_of h.h0 k; w1 = lane_of h.h1 k; w2 = lane_of h.h2 k; w3 = lane_of h.h3 k;
+        w4 = lane_of h.h4 k; w5 = lane_of h.h5 k; w6 = lane_of h.h6 k; w7 = lane_of h.h7 k;
+        w8 = splatted 0x6a09e667 k known.splat.result below known.splat.ensures.value i;
+        w9 = splatted 0xbb67ae85 k known.splat-2.result below known.splat-2.ensures.value i;
+        w10 = splatted 0x3c6ef372 k known.splat-3.result below known.splat-3.ensures.value i;
+        w11 = splatted 0xa54ff53a k known.splat-4.result below known.splat-4.ensures.value i;
+        w12 = low i; w13 = high i;
+        w14 = splatted known.args.b k known.splat-5.result below known.splat-5.ensures.value i;
+        w15 = splatted known.args.d k known.splat-6.result below known.splat-6.ensures.value i;
+      })
+      m)
+    ∙ λ i. rounds 7
+      (start (record { h = value_in (sym h.is i) k; m = m; t = t; b = known.args.b; d = known.args.d }))
+      m
+
+pub lanes-chained-returns {𝓁} : lanes-chained-returns-goal {𝓁}
+unfolding compress
+lanes-chained-returns known k t below low high =
+    let v = known.fields_of-v in
+    let r = known.ranges-fields_of-v in
+    let node : Node = record {
+      h = value_in known.args.h.now k; m = state_in lane_of known.args.m.now k; t = t; b = known.args.b; d
+        = known.args.d;
+    } in
+    let x0 = ap (λ it. get_or it k 0) known.bitxor.ensures.value
+      ∙ lane_of_zip bit_xor refl v.w0 v.w8 k (r.v-w0-length ∙ sym r.v-w8-length) in
+    let x1 = ap (λ it. get_or it k 0) known.bitxor-2.ensures.value
+      ∙ lane_of_zip bit_xor refl v.w1 v.w9 k (r.v-w1-length ∙ sym r.v-w9-length) in
+    let x2 = ap (λ it. get_or it k 0) known.bitxor-3.ensures.value
+      ∙ lane_of_zip bit_xor refl v.w2 v.w10 k (r.v-w2-length ∙ sym r.v-w10-length) in
+    let x3 = ap (λ it. get_or it k 0) known.bitxor-4.ensures.value
+      ∙ lane_of_zip bit_xor refl v.w3 v.w11 k (r.v-w3-length ∙ sym r.v-w11-length) in
+    let x4 = ap (λ it. get_or it k 0) known.bitxor-5.ensures.value
+      ∙ lane_of_zip bit_xor refl v.w4 v.w12 k (r.v-w4-length ∙ sym r.v-w12-length) in
+    let x5 = ap (λ it. get_or it k 0) known.bitxor-6.ensures.value
+      ∙ lane_of_zip bit_xor refl v.w5 v.w13 k (r.v-w5-length ∙ sym r.v-w13-length) in
+    let x6 = ap (λ it. get_or it k 0) known.bitxor-7.ensures.value
+      ∙ lane_of_zip bit_xor refl v.w6 v.w14 k (r.v-w6-length ∙ sym r.v-w14-length) in
+    let x7 = ap (λ it. get_or it k 0) known.bitxor-8.ensures.value
+      ∙ lane_of_zip bit_xor refl v.w7 v.w15 k (r.v-w7-length ∙ sym r.v-w15-length) in
+    (λ i. [ x0 i, x1 i, x2 i, x3 i, x4 i, x5 i, x6 i, x7 i ])
+    ∙ (λ i. first_half (finish node.h (state_in lane_of (sym v.is i) k)))
+    ∙ λ i. first_half (finish node.h (known.stirred-v.ensures.value k t below low high i))
+
+pub lanes-columns-returns {𝓁} : lanes-columns-returns-goal {𝓁}
+lanes-columns-returns known k below =
+    (λ i. get_elem?
+      (known.k0.is i ∷ known.k1.is i ∷ known.k2.is i ∷ known.k3.is i
+        ∷ known.k4.is i ∷ known.k5.is i ∷ known.k6.is i ∷ known.k7.is i ∷ [])
+      k)
+    ∙ (λ i. get_elem?
+      (from_fours (known.low0.is i) (known.low1.is i) (known.low2.is i) (known.low3.is i)
+        (known.high0.is i) (known.high1.is i) (known.high2.is i) (known.high3.is i))
+      k)
+    ∙ (λ i. get_elem?
+      (from_twos (known.ab0.is i) (known.ab2.is i) (known.cd0.is i) (known.cd2.is i)
+        (known.ef0.is i) (known.ef2.is i) (known.gh0.is i) (known.gh2.is i))
+      k)
+    ∙ turned known.args.a known.args.b known.args.c known.args.d known.args.e known.args.f known.args.g known.args.h
+        known.ranges.a-length known.ranges.b-length known.ranges.c-length known.ranges.d-length known.ranges.e-length
+        known.ranges.f-length known.ranges.g-length known.ranges.h-length k below
+
+pub lanes-eight_same-returns {𝓁} : lanes-eight_same-returns-goal {𝓁}
+lanes-eight_same-returns known k below =
+    let h = known.args.h.now in
+    let same : (j value : ℕ) (lanes : List ℕ)
+        → j < 8
+        → get_elem? h j ≡ some value
+        → lanes ≡ replicate 8 value
+        → lane_of lanes k ≡ lane_of h j = λ j value lanes inside is all.
+      splatted value k lanes below all ∙ sym (got h 0 j value (omega (inside, known.ranges.h-length)) is) in
+    (λ i.
+      [ same 0 known.element-h.value known.splat.result omega known.element-h.is known.splat.ensures.value i,
+        same 1 known.element-h-2.value known.splat-2.result omega known.element-h-2.is known.splat-2.ensures.value i,
+        same 2 known.element-h-3.value known.splat-3.result omega known.element-h-3.is known.splat-3.ensures.value i,
+        same 3 known.element-h-4.value known.splat-4.result omega known.element-h-4.is known.splat-4.ensures.value i,
+        same 4 known.element-h-5.value known.splat-5.result omega known.element-h-5.is known.splat-5.ensures.value i,
+        same 5 known.element-h-6.value known.splat-6.result omega known.element-h-6.is known.splat-6.ensures.value i,
+        same 6 known.element-h-7.value known.splat-7.result omega known.element-h-7.is known.splat-7.ensures.value i,
+        same 7 known.element-h-8.value known.splat-8.result omega known.element-h-8.is known.splat-8.ensures.value i ])
+    ∙ sym (spell h known.ranges.h-length)
+
+pub lanes-blocks-returns {𝓁} : lanes-blocks-returns-goal {𝓁}
+lanes-blocks-returns known k below =
+    let place = known.args.place.now in
+    let first : ℕ → List ℕ = λ p. row_at (p + known.args.at) known.args.bytes.now in
+    let second : ℕ → List ℕ = λ p. row_at (p + known.args.at + 32) known.args.bytes.now in
+    let r0 = known.row.ensures.value ∙ ap first known.spot.ensures.value in
+    let r1 = known.row-2.ensures.value ∙ ap first known.spot-2.ensures.value in
+    let r2 = known.row-3.ensures.value ∙ ap first known.spot-3.ensures.value in
+    let r3 = known.row-4.ensures.value ∙ ap first known.spot-4.ensures.value in
+    let r4 = known.row-5.ensures.value ∙ ap first known.spot-5.ensures.value in
+    let r5 = known.row-6.ensures.value ∙ ap first known.spot-6.ensures.value in
+    let r6 = known.row-7.ensures.value ∙ ap first known.spot-7.ensures.value in
+    let r7 = known.row-8.ensures.value ∙ ap first known.spot-8.ensures.value in
+    let s0 = known.row-9.ensures.value ∙ ap second known.spot-9.ensures.value in
+    let s1 = known.row-10.ensures.value ∙ ap second known.spot-10.ensures.value in
+    let s2 = known.row-11.ensures.value ∙ ap second known.spot-11.ensures.value in
+    let s3 = known.row-12.ensures.value ∙ ap second known.spot-12.ensures.value in
+    let s4 = known.row-13.ensures.value ∙ ap second known.spot-13.ensures.value in
+    let s5 = known.row-14.ensures.value ∙ ap second known.spot-14.ensures.value in
+    let s6 = known.row-15.ensures.value ∙ ap second known.spot-15.ensures.value in
+    let s7 = known.row-16.ensures.value ∙ ap second known.spot-16.ensures.value in
+    crossed (λ k. row_at (get_or place k 0 + known.args.at) known.args.bytes.now)
+      (λ k. row_at (get_or place k 0 + known.args.at + 32) known.args.bytes.now)
+      _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
+      (item known.columns-a.result 0 _ _ known.element-a.is (known.columns-a.ensures.value 0 omega)
+        ∙ λ i. column (r0 i) (r1 i) (r2 i) (r3 i) (r4 i) (r5 i) (r6 i) (r7 i) 0)
+      (item known.columns-a.result 1 _ _ known.element-a-2.is (known.columns-a.ensures.value 1 omega)
+        ∙ λ i. column (r0 i) (r1 i) (r2 i) (r3 i) (r4 i) (r5 i) (r6 i) (r7 i) 1)
+      (item known.columns-a.result 2 _ _ known.element-a-3.is (known.columns-a.ensures.value 2 omega)
+        ∙ λ i. column (r0 i) (r1 i) (r2 i) (r3 i) (r4 i) (r5 i) (r6 i) (r7 i) 2)
+      (item known.columns-a.result 3 _ _ known.element-a-4.is (known.columns-a.ensures.value 3 omega)
+        ∙ λ i. column (r0 i) (r1 i) (r2 i) (r3 i) (r4 i) (r5 i) (r6 i) (r7 i) 3)
+      (item known.columns-a.result 4 _ _ known.element-a-5.is (known.columns-a.ensures.value 4 omega)
+        ∙ λ i. column (r0 i) (r1 i) (r2 i) (r3 i) (r4 i) (r5 i) (r6 i) (r7 i) 4)
+      (item known.columns-a.result 5 _ _ known.element-a-6.is (known.columns-a.ensures.value 5 omega)
+        ∙ λ i. column (r0 i) (r1 i) (r2 i) (r3 i) (r4 i) (r5 i) (r6 i) (r7 i) 5)
+      (item known.columns-a.result 6 _ _ known.element-a-7.is (known.columns-a.ensures.value 6 omega)
+        ∙ λ i. column (r0 i) (r1 i) (r2 i) (r3 i) (r4 i) (r5 i) (r6 i) (r7 i) 6)
+      (item known.columns-a.result 7 _ _ known.element-a-8.is (known.columns-a.ensures.value 7 omega)
+        ∙ λ i. column (r0 i) (r1 i) (r2 i) (r3 i) (r4 i) (r5 i) (r6 i) (r7 i) 7)
+      (item known.columns-b.result 0 _ _ known.element-b.is (known.columns-b.ensures.value 0 omega)
+        ∙ λ i. column (s0 i) (s1 i) (s2 i) (s3 i) (s4 i) (s5 i) (s6 i) (s7 i) 0)
+      (item known.columns-b.result 1 _ _ known.element-b-2.is (known.columns-b.ensures.value 1 omega)
+        ∙ λ i. column (s0 i) (s1 i) (s2 i) (s3 i) (s4 i) (s5 i) (s6 i) (s7 i) 1)
+      (item known.columns-b.result 2 _ _ known.element-b-3.is (known.columns-b.ensures.value 2 omega)
+        ∙ λ i. column (s0 i) (s1 i) (s2 i) (s3 i) (s4 i) (s5 i) (s6 i) (s7 i) 2)
+      (item known.columns-b.result 3 _ _ known.element-b-4.is (known.columns-b.ensures.value 3 omega)
+        ∙ λ i. column (s0 i) (s1 i) (s2 i) (s3 i) (s4 i) (s5 i) (s6 i) (s7 i) 3)
+      (item known.columns-b.result 4 _ _ known.element-b-5.is (known.columns-b.ensures.value 4 omega)
+        ∙ λ i. column (s0 i) (s1 i) (s2 i) (s3 i) (s4 i) (s5 i) (s6 i) (s7 i) 4)
+      (item known.columns-b.result 5 _ _ known.element-b-6.is (known.columns-b.ensures.value 5 omega)
+        ∙ λ i. column (s0 i) (s1 i) (s2 i) (s3 i) (s4 i) (s5 i) (s6 i) (s7 i) 5)
+      (item known.columns-b.result 6 _ _ known.element-b-7.is (known.columns-b.ensures.value 6 omega)
+        ∙ λ i. column (s0 i) (s1 i) (s2 i) (s3 i) (s4 i) (s5 i) (s6 i) (s7 i) 6)
+      (item known.columns-b.result 7 _ _ known.element-b-8.is (known.columns-b.ensures.value 7 omega)
+        ∙ λ i. column (s0 i) (s1 i) (s2 i) (s3 i) (s4 i) (s5 i) (s6 i) (s7 i) 7)
+      k below
+    ∙ rows_of_block (get_or place k 0 + known.args.at) known.args.bytes.now
+
+pub lanes-both-returns {𝓁} : lanes-both-returns-goal {𝓁}
+lanes-both-returns known k below =
+    let place = known.args.place.now in
+    let cvs = known.args.cvs.now in
+    let at_r : (j p : ℕ) → j < 8 → p ≡ get_or place j 0 → p < length cvs = λ j p inside is.
+      omega (known.requires j inside, is) in
+    let at_s : (j p : ℕ) → j < 8 → p ≡ get_or place j 0 → p + 1 < length cvs = λ j p inside is.
+      omega (known.requires j inside, is) in
+    let r0 = known.from_array.ensures.value
+      ∙ sym (got cvs [] _ known.element-cvs.value (at_r 0 known.spot.result omega known.spot.ensures.value)
+      known.element-cvs.is)
+      ∙ ap (λ p. get_or cvs p []) known.spot.ensures.value in
+    let r1 = known.from_array-2.ensures.value
+      ∙ sym (got cvs [] _ known.element-cvs-2.value (at_r 1 known.spot-2.result omega known.spot-2.ensures.value)
+      known.element-cvs-2.is)
+      ∙ ap (λ p. get_or cvs p []) known.spot-2.ensures.value in
+    let r2 = known.from_array-3.ensures.value
+      ∙ sym (got cvs [] _ known.element-cvs-3.value (at_r 2 known.spot-3.result omega known.spot-3.ensures.value)
+      known.element-cvs-3.is)
+      ∙ ap (λ p. get_or cvs p []) known.spot-3.ensures.value in
+    let r3 = known.from_array-4.ensures.value
+      ∙ sym (got cvs [] _ known.element-cvs-4.value (at_r 3 known.spot-4.result omega known.spot-4.ensures.value)
+      known.element-cvs-4.is)
+      ∙ ap (λ p. get_or cvs p []) known.spot-4.ensures.value in
+    let r4 = known.from_array-5.ensures.value
+      ∙ sym (got cvs [] _ known.element-cvs-5.value (at_r 4 known.spot-5.result omega known.spot-5.ensures.value)
+      known.element-cvs-5.is)
+      ∙ ap (λ p. get_or cvs p []) known.spot-5.ensures.value in
+    let r5 = known.from_array-6.ensures.value
+      ∙ sym (got cvs [] _ known.element-cvs-6.value (at_r 5 known.spot-6.result omega known.spot-6.ensures.value)
+      known.element-cvs-6.is)
+      ∙ ap (λ p. get_or cvs p []) known.spot-6.ensures.value in
+    let r6 = known.from_array-7.ensures.value
+      ∙ sym (got cvs [] _ known.element-cvs-7.value (at_r 6 known.spot-7.result omega known.spot-7.ensures.value)
+      known.element-cvs-7.is)
+      ∙ ap (λ p. get_or cvs p []) known.spot-7.ensures.value in
+    let r7 = known.from_array-8.ensures.value
+      ∙ sym (got cvs [] _ known.element-cvs-8.value (at_r 7 known.spot-8.result omega known.spot-8.ensures.value)
+      known.element-cvs-8.is)
+      ∙ ap (λ p. get_or cvs p []) known.spot-8.ensures.value in
+    let s0 = known.from_array-9.ensures.value
+      ∙ sym (got cvs [] _ known.element-cvs-9.value (at_s 0 known.spot-9.result omega known.spot-9.ensures.value)
+      known.element-cvs-9.is)
+      ∙ ap (λ p. get_or cvs (p + 1) []) known.spot-9.ensures.value in
+    let s1 = known.from_array-10.ensures.value
+      ∙ sym (got cvs [] _ known.element-cvs-10.value (at_s 1 known.spot-10.result omega known.spot-10.ensures.value)
+      known.element-cvs-10.is)
+      ∙ ap (λ p. get_or cvs (p + 1) []) known.spot-10.ensures.value in
+    let s2 = known.from_array-11.ensures.value
+      ∙ sym (got cvs [] _ known.element-cvs-11.value (at_s 2 known.spot-11.result omega known.spot-11.ensures.value)
+      known.element-cvs-11.is)
+      ∙ ap (λ p. get_or cvs (p + 1) []) known.spot-11.ensures.value in
+    let s3 = known.from_array-12.ensures.value
+      ∙ sym (got cvs [] _ known.element-cvs-12.value (at_s 3 known.spot-12.result omega known.spot-12.ensures.value)
+      known.element-cvs-12.is)
+      ∙ ap (λ p. get_or cvs (p + 1) []) known.spot-12.ensures.value in
+    let s4 = known.from_array-13.ensures.value
+      ∙ sym (got cvs [] _ known.element-cvs-13.value (at_s 4 known.spot-13.result omega known.spot-13.ensures.value)
+      known.element-cvs-13.is)
+      ∙ ap (λ p. get_or cvs (p + 1) []) known.spot-13.ensures.value in
+    let s5 = known.from_array-14.ensures.value
+      ∙ sym (got cvs [] _ known.element-cvs-14.value (at_s 5 known.spot-14.result omega known.spot-14.ensures.value)
+      known.element-cvs-14.is)
+      ∙ ap (λ p. get_or cvs (p + 1) []) known.spot-14.ensures.value in
+    let s6 = known.from_array-15.ensures.value
+      ∙ sym (got cvs [] _ known.element-cvs-15.value (at_s 6 known.spot-15.result omega known.spot-15.ensures.value)
+      known.element-cvs-15.is)
+      ∙ ap (λ p. get_or cvs (p + 1) []) known.spot-15.ensures.value in
+    let s7 = known.from_array-16.ensures.value
+      ∙ sym (got cvs [] _ known.element-cvs-16.value (at_s 7 known.spot-16.result omega known.spot-16.ensures.value)
+      known.element-cvs-16.is)
+      ∙ ap (λ p. get_or cvs (p + 1) []) known.spot-16.ensures.value in
+    crossed (λ k. get_or cvs (get_or place k 0) []) (λ k. get_or cvs (get_or place k 0 + 1) [])
+      _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
+      (item known.columns-a.result 0 _ _ known.element-a.is (known.columns-a.ensures.value 0 omega)
+        ∙ λ i. column (r0 i) (r1 i) (r2 i) (r3 i) (r4 i) (r5 i) (r6 i) (r7 i) 0)
+      (item known.columns-a.result 1 _ _ known.element-a-2.is (known.columns-a.ensures.value 1 omega)
+        ∙ λ i. column (r0 i) (r1 i) (r2 i) (r3 i) (r4 i) (r5 i) (r6 i) (r7 i) 1)
+      (item known.columns-a.result 2 _ _ known.element-a-3.is (known.columns-a.ensures.value 2 omega)
+        ∙ λ i. column (r0 i) (r1 i) (r2 i) (r3 i) (r4 i) (r5 i) (r6 i) (r7 i) 2)
+      (item known.columns-a.result 3 _ _ known.element-a-4.is (known.columns-a.ensures.value 3 omega)
+        ∙ λ i. column (r0 i) (r1 i) (r2 i) (r3 i) (r4 i) (r5 i) (r6 i) (r7 i) 3)
+      (item known.columns-a.result 4 _ _ known.element-a-5.is (known.columns-a.ensures.value 4 omega)
+        ∙ λ i. column (r0 i) (r1 i) (r2 i) (r3 i) (r4 i) (r5 i) (r6 i) (r7 i) 4)
+      (item known.columns-a.result 5 _ _ known.element-a-6.is (known.columns-a.ensures.value 5 omega)
+        ∙ λ i. column (r0 i) (r1 i) (r2 i) (r3 i) (r4 i) (r5 i) (r6 i) (r7 i) 5)
+      (item known.columns-a.result 6 _ _ known.element-a-7.is (known.columns-a.ensures.value 6 omega)
+        ∙ λ i. column (r0 i) (r1 i) (r2 i) (r3 i) (r4 i) (r5 i) (r6 i) (r7 i) 6)
+      (item known.columns-a.result 7 _ _ known.element-a-8.is (known.columns-a.ensures.value 7 omega)
+        ∙ λ i. column (r0 i) (r1 i) (r2 i) (r3 i) (r4 i) (r5 i) (r6 i) (r7 i) 7)
+      (item known.columns-b.result 0 _ _ known.element-b.is (known.columns-b.ensures.value 0 omega)
+        ∙ λ i. column (s0 i) (s1 i) (s2 i) (s3 i) (s4 i) (s5 i) (s6 i) (s7 i) 0)
+      (item known.columns-b.result 1 _ _ known.element-b-2.is (known.columns-b.ensures.value 1 omega)
+        ∙ λ i. column (s0 i) (s1 i) (s2 i) (s3 i) (s4 i) (s5 i) (s6 i) (s7 i) 1)
+      (item known.columns-b.result 2 _ _ known.element-b-3.is (known.columns-b.ensures.value 2 omega)
+        ∙ λ i. column (s0 i) (s1 i) (s2 i) (s3 i) (s4 i) (s5 i) (s6 i) (s7 i) 2)
+      (item known.columns-b.result 3 _ _ known.element-b-4.is (known.columns-b.ensures.value 3 omega)
+        ∙ λ i. column (s0 i) (s1 i) (s2 i) (s3 i) (s4 i) (s5 i) (s6 i) (s7 i) 3)
+      (item known.columns-b.result 4 _ _ known.element-b-5.is (known.columns-b.ensures.value 4 omega)
+        ∙ λ i. column (s0 i) (s1 i) (s2 i) (s3 i) (s4 i) (s5 i) (s6 i) (s7 i) 4)
+      (item known.columns-b.result 5 _ _ known.element-b-6.is (known.columns-b.ensures.value 5 omega)
+        ∙ λ i. column (s0 i) (s1 i) (s2 i) (s3 i) (s4 i) (s5 i) (s6 i) (s7 i) 5)
+      (item known.columns-b.result 6 _ _ known.element-b-7.is (known.columns-b.ensures.value 6 omega)
+        ∙ λ i. column (s0 i) (s1 i) (s2 i) (s3 i) (s4 i) (s5 i) (s6 i) (s7 i) 6)
+      (item known.columns-b.result 7 _ _ known.element-b-8.is (known.columns-b.ensures.value 7 omega)
+        ∙ λ i. column (s0 i) (s1 i) (s2 i) (s3 i) (s4 i) (s5 i) (s6 i) (s7 i) 7)
+      k below
+
+pub lanes-places-loop-k-init {𝓁} : lanes-places-loop-k-init-goal {𝓁}
+lanes-places-loop-k-init known = one_place known.args.from known.args.step
+
+pub lanes-places-loop-k-preserved {𝓁} : lanes-places-loop-k-preserved-goal {𝓁}
+lanes-places-loop-k-preserved known =
+    let k = known.loop-k.k in
+    let below : k < 8 = omega only (known.loop-k-test.is, known.requires.count) in
+    next_place known.args.from known.args.step k _ known.loop-k.place known.ranges-loop-k.place-length below
+      (next_is known.wide_words.address_space k (omega only (below))) known.loop-k.invariant
+
+pub lanes-places-returns-clause-all {𝓁} : lanes-places-returns-clause-all-goal {𝓁}
+lanes-places-returns-clause-all known =
+    all_places known.args.from known.args.step known.args.count known.loop-k.k known.loop-k.place known.requires.count.0
+      known.loop-k-test.is known.loop-k.is-between.1 known.loop-k.invariant
+
+pub lanes-put-loop-k-preserved {𝓁} : lanes-put-loop-k-preserved-goal {𝓁}
+lanes-put-loop-k-preserved known =
+    let k = known.loop-k.k in
+    let h = known.args.h.now in
+    let out = known.args.out.old in
+    let below : k < 8 = omega only (known.loop-k-test.is, known.requires.count) in
+    let inside : known.args.at + k < length known.loop-k.out =
+      omega only (known.loop-k-test.is, known.requires.room, known.loop-k.out-keeps_length) in
+    let is : known.to_array-out.result ≡ value_in h k =
+      known.to_array-out.ensures.value
+      ∙ item known.columns-cvs.result k _ _ known.element-cvs.is (known.columns-cvs.ensures.value k below)
+      ∙ λ i. value_in (sym known.fields_of-h.is i) k in
+    place_one known.args.at k _ (value_in h) known.to_array-out.result out known.loop-k.out inside
+      (next_is known.wide_words.address_space k (omega only (below))) is known.loop-k.invariant
+
+-- The bytes of the chunk in lane `k`
+abbrev lane_bytes : (place bytes : List ℕ) (k : ℕ) → List ℕ
+lane_bytes place bytes k = take 1024 (drop (get_or place k 0) bytes)
+
+pub lanes-chunks-loop-i-init {𝓁} : lanes-chunks-loop-i-init-goal {𝓁}
+unfolding chain
+lanes-chunks-loop-i-init known =
+    let mode = known.fields_of-mode in
+    (omega, (λ k below. known.eight_same-h.ensures.value k below ∙ ap (λ it. it.key) (sym mode.is)),
+    known.d.is ∙ ap (λ it. opening it 0) (sym mode.is))
+
+pub lanes-chunks-loop-i-preserved {𝓁} : lanes-chunks-loop-i-preserved-goal {𝓁}
+unfolding chain
+lanes-chunks-loop-i-preserved known =
+    let so_far = known.loop-i.invariant in
+    let mode = known.args.mode.now in
+    let i = known.loop-i.i in
+    let bytes = known.args.bytes.now in
+    let place = known.places-place.result in
+    let next : suc i ≡ known.i.result = omega only (known.i.is) in
+    (omega only (known.i.is, known.loop-i-test.is),
+    (λ k below.
+      let number = known.counters-low.ensures.value k below in
+      known.chained-h.ensures.value k (known.args.first + k) below number.0 number.1
+      ∙ (λ j. chaining_value
+        (record {
+          h = so_far.1 k below j;
+          m =
+            (known.blocks.ensures.value k below
+            ∙ sym (block_within (get_or place k 0) 1024 (64 * i) bytes (omega only (known.loop-i-test.is)))) j;
+          t = known.args.first + k;
+          b = 64;
+          d = so_far.2 j;
+        }))
+      ∙ ap (chain mode (known.args.first + k) (lane_bytes place bytes k)) next),
+    ap (λ it. it.flags) (sym known.fields_of-mode.is) ∙ ap (opening mode) next)
+
+pub lanes-chunks-returns {𝓁} : lanes-chunks-returns-goal {𝓁}
+lanes-chunks-returns known =
+    let so_far = known.loop-i.invariant in
+    let mode = known.args.mode.now in
+    let first = known.args.first in
+    let from = known.args.from in
+    let bytes = known.args.bytes.now in
+    let place = known.places-place.result in
+    let all : known.loop-i.i ≡ 15 = omega only (so_far.0, known.loop-i-test.is) in
+    same_values known.args.at known.args.count _ _ known.args.out.old known.borrow-put.new known.args.out.new
+      known.end-out
+      (λ k used.
+        let below : k < 8 = omega only (used, known.requires.count) in
+        let number = known.counters-low.ensures.value k below in
+        let start : get_or place k 0 ≡ from + 1024 * k = known.places-place.ensures.used k used in
+        let chunk : List ℕ = take 1024 (drop (from + 1024 * k) bytes) in
+        let room : 1024 ≤ length (drop (from + 1024 * k) bytes) =
+          omega only (length-drop (from + 1024 * k) bytes, used, known.requires.bytes) in
+        known.chained-last.ensures.value k (first + k) below number.0 number.1
+        ∙ (λ j. chaining_value
+          (record {
+            h =
+              (so_far.1 k below ∙ ap (chain mode (first + k) (lane_bytes place bytes k)) all
+              ∙ ap (λ p. chain mode (first + k) (take 1024 (drop p bytes)) 15) start) j;
+            m =
+              (known.blocks-2.ensures.value k below ∙ ap (λ p. block (p + 960) bytes) start
+              ∙ sym (block_within (from + 1024 * k) 1024 960 bytes omega)) j;
+            t = first + k;
+            b = 64;
+            d = bit_or (sym known.fields_of-mode.is j).flags 2;
+          }))
+        ∙ ap chaining_value
+            (full_chunk mode (first + k) chunk (length-take_of_le 1024 (drop (from + 1024 * k) bytes) room)))
+      known.put.ensures.value
+
+pub lanes-parents-returns {𝓁} : lanes-parents-returns-goal {𝓁}
+lanes-parents-returns known =
+    let cvs = known.args.cvs.old in
+    let from = known.args.from in
+    same_values from known.args.count _ _ cvs known.borrow-put.new known.args.cvs.new known.end-cvs
+      (λ k used.
+        let below : k < 8 = omega only (used, known.requires.count) in
+        let none = splatted 0 k known.splat-zero.result below known.splat-zero.ensures.value in
+        let start : get_or known.places-place.result k 0 ≡ 2 * (from + k) =
+          known.places-place.ensures.used k used ∙ omega in
+        known.chained-h.ensures.value k 0 below none none
+        ∙ (λ i. chaining_value
+          (record {
+            h = known.eight_same.ensures.value k below i;
+            m =
+              (known.both.ensures.value k below
+              ∙ ap (λ p. both (get_or cvs p []) (get_or cvs (p + 1) [])) start) i;
+            t = 0;
+            b = 64;
+            d = bit_or known.fields_of-mode.flags 4;
+          }))
+        ∙ λ i. chaining_value
+          (parent (sym known.fields_of-mode.is i) (get_or cvs (2 * (from + k)) [])
+            (get_or cvs (2 * (from + k) + 1) [])))
+      known.put.ensures.value
+
+pub lanes-output_blocks-loop-k-init {𝓁} : lanes-output_blocks-loop-k-init-goal {𝓁}
+unfolding output
+lanes-output_blocks-loop-k-init known = sym (paste-nothing known.args.at known.args.out.old)
+
+pub lanes-output_blocks-loop-k-preserved {𝓁} : lanes-output_blocks-loop-k-preserved-goal {𝓁}
+unfolding compress serialize
+lanes-output_blocks-loop-k-preserved known =
+    let k = known.loop-k.k in
+    let below = known.loop-k-test.is in
+    let node = known.fields_of-node in
+    let w = known.fields_of-words in
+    let v = known.fields_of-v in
+    let r = known.ranges-fields_of-v in
+    let h = known.fields_of-h in
+    let number = known.counters-low.ensures.value k below in
+    let t : ℕ = known.args.first + k in
+    let d : ℕ = bit_or node.d 8 in
+    let x0 = ap (λ it. get_or it k 0) known.bitxor.ensures.value
+      ∙ lane_of_zip bit_xor refl v.w0 v.w8 k (r.v-w0-length ∙ sym r.v-w8-length) in
+    let x1 = ap (λ it. get_or it k 0) known.bitxor-2.ensures.value
+      ∙ lane_of_zip bit_xor refl v.w1 v.w9 k (r.v-w1-length ∙ sym r.v-w9-length) in
+    let x2 = ap (λ it. get_or it k 0) known.bitxor-3.ensures.value
+      ∙ lane_of_zip bit_xor refl v.w2 v.w10 k (r.v-w2-length ∙ sym r.v-w10-length) in
+    let x3 = ap (λ it. get_or it k 0) known.bitxor-4.ensures.value
+      ∙ lane_of_zip bit_xor refl v.w3 v.w11 k (r.v-w3-length ∙ sym r.v-w11-length) in
+    let x4 = ap (λ it. get_or it k 0) known.bitxor-5.ensures.value
+      ∙ lane_of_zip bit_xor refl v.w4 v.w12 k (r.v-w4-length ∙ sym r.v-w12-length) in
+    let x5 = ap (λ it. get_or it k 0) known.bitxor-6.ensures.value
+      ∙ lane_of_zip bit_xor refl v.w5 v.w13 k (r.v-w5-length ∙ sym r.v-w13-length) in
+    let x6 = ap (λ it. get_or it k 0) known.bitxor-7.ensures.value
+      ∙ lane_of_zip bit_xor refl v.w6 v.w14 k (r.v-w6-length ∙ sym r.v-w14-length) in
+    let x7 = ap (λ it. get_or it k 0) known.bitxor-8.ensures.value
+      ∙ lane_of_zip bit_xor refl v.w7 v.w15 k (r.v-w7-length ∙ sym r.v-w15-length) in
+    let y0 = ap (λ it. get_or it k 0) known.bitxor-9.ensures.value
+      ∙ lane_of_zip bit_xor refl v.w8 h.h0 k (r.v-w8-length ∙ sym known.ranges-fields_of-h.h-h0-length) in
+    let y1 = ap (λ it. get_or it k 0) known.bitxor-10.ensures.value
+      ∙ lane_of_zip bit_xor refl v.w9 h.h1 k (r.v-w9-length ∙ sym known.ranges-fields_of-h.h-h1-length) in
+    let y2 = ap (λ it. get_or it k 0) known.bitxor-11.ensures.value
+      ∙ lane_of_zip bit_xor refl v.w10 h.h2 k (r.v-w10-length ∙ sym known.ranges-fields_of-h.h-h2-length) in
+    let y3 = ap (λ it. get_or it k 0) known.bitxor-12.ensures.value
+      ∙ lane_of_zip bit_xor refl v.w11 h.h3 k (r.v-w11-length ∙ sym known.ranges-fields_of-h.h-h3-length) in
+    let y4 = ap (λ it. get_or it k 0) known.bitxor-13.ensures.value
+      ∙ lane_of_zip bit_xor refl v.w12 h.h4 k (r.v-w12-length ∙ sym known.ranges-fields_of-h.h-h4-length) in
+    let y5 = ap (λ it. get_or it k 0) known.bitxor-14.ensures.value
+      ∙ lane_of_zip bit_xor refl v.w13 h.h5 k (r.v-w13-length ∙ sym known.ranges-fields_of-h.h-h5-length) in
+    let y6 = ap (λ it. get_or it k 0) known.bitxor-15.ensures.value
+      ∙ lane_of_zip bit_xor refl v.w14 h.h6 k (r.v-w14-length ∙ sym known.ranges-fields_of-h.h-h6-length) in
+    let y7 = ap (λ it. get_or it k 0) known.bitxor-16.ensures.value
+      ∙ lane_of_zip bit_xor refl v.w15 h.h7 k (r.v-w15-length ∙ sym known.ranges-fields_of-h.h-h7-length) in
+    let value = known.eight_same-h.ensures.value k below in
+    let words : (i : 𝕀) → Words = λ i. record {
+      w0 = splatted w.w0 k known.splat.result below known.splat.ensures.value i;
+      w1 = splatted w.w1 k known.splat-2.result below known.splat-2.ensures.value i;
+      w2 = splatted w.w2 k known.splat-3.result below known.splat-3.ensures.value i;
+      w3 = splatted w.w3 k known.splat-4.result below known.splat-4.ensures.value i;
+      w4 = splatted w.w4 k known.splat-5.result below known.splat-5.ensures.value i;
+      w5 = splatted w.w5 k known.splat-6.result below known.splat-6.ensures.value i;
+      w6 = splatted w.w6 k known.splat-7.result below known.splat-7.ensures.value i;
+      w7 = splatted w.w7 k known.splat-8.result below known.splat-8.ensures.value i;
+      w8 = splatted w.w8 k known.splat-9.result below known.splat-9.ensures.value i;
+      w9 = splatted w.w9 k known.splat-10.result below known.splat-10.ensures.value i;
+      w10 = splatted w.w10 k known.splat-11.result below known.splat-11.ensures.value i;
+      w11 = splatted w.w11 k known.splat-12.result below known.splat-12.ensures.value i;
+      w12 = splatted w.w12 k known.splat-13.result below known.splat-13.ensures.value i;
+      w13 = splatted w.w13 k known.splat-14.result below known.splat-14.ensures.value i;
+      w14 = splatted w.w14 k known.splat-15.result below known.splat-15.ensures.value i;
+      w15 = splatted w.w15 k known.splat-16.result below known.splat-16.ensures.value i;
+    } in
+    let state = ap (λ it. state_in lane_of it k) (sym v.is)
+      ∙ known.stirred-v.ensures.value k t below number.0 number.1 in
+    let block : row_bytes known.element-a.value ++ row_bytes known.element-b.value
+      ≡ output_block known.args.node.now t =
+      (λ i.
+        row_bytes (item known.columns-a.result k _ _ known.element-a.is (known.columns-a.ensures.value k below) i)
+        ++ row_bytes (item known.columns-b.result k _ _ known.element-b.is (known.columns-b.ensures.value k below) i))
+      ∙ (λ i.
+        row_bytes [ x0 i, x1 i, x2 i, x3 i, x4 i, x5 i, x6 i, x7 i ]
+        ++ row_bytes [ y0 i, y1 i, y2 i, y3 i, y4 i, y5 i, y6 i, y7 i ])
+      ∙ (λ i. serialize (finish (value_in (sym h.is i) k) (state i)))
+      ∙ (λ i. serialize (compress (record { h = value i; m = words i; t = t; b = node.b; d = d })))
+      ∙ (λ i. serialize (compress (record { h = node.h; m = sym w.is i; t = t; b = node.b; d = d })))
+      ∙ (λ i.
+        serialize (compress (record { h = node.h; m = known.words-words.ensures.value i; t = t; b = node.b; d = d })))
+      ∙ λ i. output_block (sym node.is i) t in
+    next_block known.args.node.now known.args.first k _ known.args.at known.args.out.old known.loop-k.out
+      known.borrow-put_row.new known.borrow-put_row-2.new (row_bytes known.element-a.value)
+      (row_bytes known.element-b.value) (omega only (known.requires.room, below))
+      (next_is known.wide_words.address_space k (omega only (below)))
+      (length-rows known.element-a.value ∙ omega only (known.ranges-a.value-length))
+      (length-rows known.element-b.value ∙ omega only (known.ranges-b.value-length)) block known.loop-k.invariant
+      known.put_row.ensures.value known.put_row-2.ensures.value
+
+pub lanes-put_row-returns {𝓁} : lanes-put_row-returns-goal {𝓁}
+lanes-put_row-returns known =
+    let row = known.args.row in
+    let new = known.chunk_at_mut.result.new in
+    let is : new ≡ row_bytes row =
+      known.end-value ∙ known.to_array-chunk_at_mut.ensures.value
+      ∙ bytes_in_rows row known.to_le_bytes.result
+          (known.to_le_bytes.range-length ∙ ap (λ n. 4 * n) (sym known.ranges.row-length))
+          (λ i below. known.to_le_bytes.ensures.value i (omega (below, known.ranges.row-length))) in
+    let long : length new ≡ 32 = ap length known.end-value ∙ known.to_array-chunk_at_mut.range-length in
+    known.end-out ∙ known.chunk_at_mut.ensures.after long
+    ∙ ap (λ n. take known.args.at known.args.out.old ++ new ++ drop (known.args.at + n) known.args.out.old) (sym long)
+    ∙ ap (paste known.args.at known.args.out.old) is
+
+-- ---- `wide.rt`
+
+pub wide-leaves-eights-preserved {𝓁} : wide-leaves-eights-preserved-goal {𝓁}
+wide-leaves-eights-preserved known =
+    let mode = known.args.mode.now in
+    let first = known.args.first in
+    let bytes = known.args.bytes.now in
+    let n = known.eights.n in
+    let count = known.if-whole-lt8.count in
+    let fits : count ≤ known.whole.result - n =
+      elim known.if-whole-lt8.branch [
+        | inl way ↦ omega only (way.count-is, way.count.is)
+        | inr way ↦ omega only (way.count-is, way.if-whole-lt8.is)
+      ] in
+    (omega only (known.n.is, fits, known.eights-test.is),
+    λ k below.
+      more_leaves mode first bytes n count _ known.eights.cvs known.borrow-chunks.new
+        (λ j _.
+          let number : first + n + j ≡ first + (n + j) = omega in
+          let place : 1024 * n + 1024 * j ≡ 1024 * (n + j) = omega in
+          λ i. chaining_value (chunk_node mode (number i) (take 1024 (drop (place i) bytes))))
+        known.chunks.ensures.value known.eights.invariant.1 k (omega only (below, known.n.is)))
+
+pub wide-leaves-ones-preserved {𝓁} : wide-leaves-ones-preserved-goal {𝓁}
+wide-leaves-ones-preserved known =
+    let n = known.ones.n in
+    let bytes = known.args.bytes.now in
+    let below : n < 128 =
+      omega only (known.ones-test.is, known.whole.is, known.len.ensures.value, known.requires.few) in
+    (omega only (known.n.is, known.ones-test.is),
+    one_leaf known.args.mode.now known.args.first bytes n known.n.result known.chaining_value-cvs.result known.ones.cvs
+      (omega only (below, known.ranges-ones.cvs-length)) (omega only (known.n.is))
+      (known.chaining_value-cvs.ensures.value
+        ∙ ap chaining_value known.chunk.ensures.value
+        ∙ ap (λ part. chaining_value (chunk_node known.args.mode.now (known.args.first + n) part))
+            (known.split_at-2.ensures.front ∙ ap (take 1024) known.split_at.ensures.rest))
+      known.ones.invariant.1)
+
+pub wide-leaves-returns-clause-level {𝓁} : wide-leaves-returns-clause-level-goal {𝓁}
+wide-leaves-returns-clause-level known =
+    let mode = known.args.mode.now in
+    let first = known.args.first in
+    let bytes = known.args.bytes.now in
+    let n = known.ones.n in
+    let now = known.if-n-len in
+    let size = known.len-2.ensures.value in
+    let whole : n ≡ length bytes / 1024 =
+      omega only (known.ones.invariant.0, known.ones-test.is, known.whole.is, known.len.ensures.value) in
+    elim now.branch [
+      | inl way ↦
+        let last = one_leaf mode first bytes n now.n way.chaining_value-cvs-then-n-len.result known.ones.cvs
+          (omega only (whole, way.if-n-len.is, size, known.requires.few, known.ranges-ones.cvs-length))
+          (omega only (way.n-is, way.n.is))
+          (way.chaining_value-cvs-then-n-len.ensures.value
+            ∙ ap chaining_value way.chunk-then-n-len.ensures.value
+            ∙ ap (λ part. chaining_value (chunk_node mode (first + n) part)) way.split_at-then-n-len.ensures.rest
+            ∙ last_leaf mode first bytes n (omega only (whole)))
+          known.ones.invariant.1 in
+        lowest mode first bytes now.n known.args.cvs.new (omega only (whole, way.n-is, way.n.is))
+          (omega only (whole, way.n-is, way.n.is, way.if-n-len.is, size))
+          λ k below. ap (λ it. get_or it k []) (known.end-cvs ∙ way.cvs-is) ∙ last k below
+      | inr way ↦
+        lowest mode first bytes now.n known.args.cvs.new (omega only (way.n-is, way.if-n-len.is, size))
+          (omega only (whole, way.n-is))
+          λ k below.
+            ap (λ it. get_or it k []) (known.end-cvs ∙ way.cvs-is)
+            ∙ known.ones.invariant.1 k (omega only (below, way.n-is))
+    ]
+
+pub wide-pair_up-eights-preserved {𝓁} : wide-pair_up-eights-preserved-goal {𝓁}
+wide-pair_up-eights-preserved known =
+    let i = known.eights.i in
+    let count = known.if-pairs-lt8.count in
+    let fits : count ≤ known.pairs.result - i =
+      elim known.if-pairs-lt8.branch [
+        | inl way ↦ omega only (way.count-is, way.count.is)
+        | inr way ↦ omega only (way.count-is, way.if-pairs-lt8.is)
+      ] in
+    (omega only (known.i.is, fits, known.eights-test.is),
+    more_pairs known.args.mode.now i count known.i.result _ known.args.cvs.old known.eights.cvs known.borrow-parents.new
+      known.i.is (λ k _. refl) known.parents.ensures.value known.eights.invariant.1)
+
+pub wide-pair_up-ones-preserved {𝓁} : wide-pair_up-ones-preserved-goal {𝓁}
+wide-pair_up-ones-preserved known =
+    let i = known.ones.i in
+    let cvs = known.ones.cvs in
+    let long = known.ranges-ones.cvs-length in
+    let below : 2 * i + 1 < 128 = omega only (known.ones-test.is, known.pairs.is, known.requires) in
+    let left = got cvs [] (2 * i) known.element-cvs.value (omega only (below, long)) known.element-cvs.is in
+    let right = got cvs [] (2 * i + 1) known.element-cvs-2.value (omega only (below, long)) known.element-cvs-2.is in
+    (omega only (known.i.is, known.ones-test.is),
+    one_pair known.args.mode.now i known.i.result known.chaining_value-cvs.result known.args.cvs.old cvs
+      (omega only (below, long)) (omega only (known.i.is))
+      (known.chaining_value-cvs.ensures.value ∙ ap chaining_value known.parent.ensures.value
+        ∙ λ j. chaining_value (parent known.args.mode.now (sym left j) (sym right j)))
+      known.ones.invariant.1)
+
+pub wide-pair_up-returns-then-pairs-n-clause-pairs {𝓁} : wide-pair_up-returns-then-pairs-n-clause-pairs-goal {𝓁}
+wide-pair_up-returns-then-pairs-n-clause-pairs known i below =
+    let pairs = known.pairs.result in
+    let long = known.ranges-ones.cvs-length in
+    let before : i < pairs = omega only (below, known.pairs.is) in
+    ap (λ it. get_or it i []) known.end-cvs
+    ∙ get_or-set-ne known.ones.cvs pairs i known.element-cvs.value [] (λ same. absurd (omega only (same, before)))
+    ∙ known.ones.invariant.1.parents i (omega only (before, known.ones-test.is))
+
+pub wide-pair_up-returns-then-pairs-n-clause-odd {𝓁} : wide-pair_up-returns-then-pairs-n-clause-odd-goal {𝓁}
+wide-pair_up-returns-then-pairs-n-clause-odd known single =
+    let pairs = known.pairs.result in
+    let cvs = known.ones.cvs in
+    let x = known.element-cvs.value in
+    let long = known.ranges-ones.cvs-length in
+    let room : 2 * pairs < length cvs = omega only (known.pairs.is, known.requires, known.if-pairs-n.is, long) in
+    let all : known.ones.i ≤ 2 * pairs = omega only (known.ones.invariant.0) in
+    (λ j. get_or (known.end-cvs j) (sym known.pairs.is j) [])
+    ∙ get_or-set_same cvs pairs x [] (omega only (room))
+    ∙ sym (got cvs [] (2 * pairs) x room known.element-cvs.is)
+    ∙ known.ones.invariant.1.others (2 * pairs) all
+    ∙ ap (λ n. get_or known.args.cvs.old (2 * n) []) known.pairs.is
+
+pub wide-halves-loop-n-preserved {𝓁} : wide-halves-loop-n-preserved-goal {𝓁}
+wide-halves-loop-n-preserved known =
+    let (least, few, (height, level)) = known.loop-n.invariant in
+    let up = known.pair_up-n.ensures in
+    (omega only (up.count, known.loop-n-test.is), omega only (up.count, few),
+    (suc height,
+    level_up known.args.mode.now known.args.first known.args.bytes.now height known.loop-n.n known.pair_up-n.result
+      known.loop-n.cvs known.borrow-pair_up.new (omega only (known.requires.few)) known.loop-n-test.is up.count up.pairs
+      up.odd level))
+
+pub wide-halves-returns {𝓁} : wide-halves-returns-goal {𝓁}
+wide-halves-returns known =
+    let mode = known.args.mode.now in
+    let first = known.args.first in
+    let bytes = known.args.bytes.now in
+    let cvs = known.loop-n.cvs in
+    let (least, few, (height, level)) = known.loop-n.invariant in
+    let two : known.loop-n.n ≡ 2 = omega only (least, known.loop-n-test.is) in
+    let long = known.ranges-loop-n.cvs-length in
+    let left = got cvs [] 0 known.element-cvs.value (omega only (long)) known.element-cvs.is in
+    let right = got cvs [] 1 known.element-cvs-2.value (omega only (long)) known.element-cvs-2.is in
+    subst {A = List ℕ × List ℕ} (λ it. Halves mode first bytes it.0 it.1) (λ i. (left i, right i))
+      (two_left mode first bytes height cvs (omega only (known.requires.few))
+        (subst (λ n. Level mode first bytes height n cvs) two level))
+
+-- ---- `stack.rt`
+
+pub stack-impl-Stack-len-returns {𝓁} : stack-impl-Stack-len-returns-goal {𝓁}
+stack-impl-Stack-len-returns known = sym (ap length known.fields_of-self.is ∙ length-entries _ _ _)
+
+pub stack-impl-Stack-push-returns {𝓁} : stack-impl-Stack-push-returns-goal {𝓁}
+stack-impl-Stack-push-returns known =
+    let s = known.fields_of-self in
+    let free : s.len < 56 =
+      omega only (known.requires, ap length s.is, length-entries s.cvs s.heights s.len) in
+    known.end-self
+    ∙ pushed s.cvs s.heights known.args.cv known.args.height s.len (s.len + 1)
+        (omega only (free, known.ranges-fields_of-self.self-cvs-length))
+        (omega only (free, known.ranges-fields_of-self.self-heights-length)) omega
+    ∙ ap (λ rest. (known.args.height, known.args.cv) ∷ rest) (sym s.is)
+
+pub stack-impl-Stack-get-overflow_sub-len-2 {𝓁} : stack-impl-Stack-get-overflow_sub-len-2-goal {𝓁}
+stack-impl-Stack-get-overflow_sub-len-2 known =
+    let s = known.fields_of-self in
+    omega only (known.requires, ap length s.is, length-entries s.cvs s.heights s.len)
+
+pub stack-impl-Stack-get-returns {𝓁} : stack-impl-Stack-get-returns-goal {𝓁}
+stack-impl-Stack-get-returns known =
+    let s = known.fields_of-self in
+    let inside : known.args.skip < s.len =
+      omega only (known.requires, ap length s.is, length-entries s.cvs s.heights s.len) in
+    let room : s.len - 1 - known.args.skip < length s.cvs =
+      omega only (inside, known.invariant_of-self.fits, known.ranges-fields_of-self.self-cvs-length) in
+    sym
+      (ap (λ it. (get_or it known.args.skip (0, [])).1) s.is
+        ∙ ap (λ it. it.1) (entry_at s.cvs s.heights s.len known.args.skip inside)
+        ∙ got s.cvs [] _ _ room known.element-self-cvs.is)
+
+pub stack-impl-Stack-top_height-returns {𝓁} : stack-impl-Stack-top_height-returns-goal {𝓁}
+stack-impl-Stack-top_height-returns known =
+    let s = known.fields_of-self in
+    let inside : 0 < s.len =
+      omega only (known.requires, ap length s.is, length-entries s.cvs s.heights s.len) in
+    let room : s.len - 1 < length s.heights =
+      omega only (inside, known.invariant_of-self.fits, known.ranges-fields_of-self.self-heights-length) in
+    let here : s.len - 1 - 0 ≡ s.len - 1 = omega in
+    sym
+      (ap (λ it. (get_or it 0 (0, [])).0) s.is
+        ∙ ap (λ it. it.0) (entry_at s.cvs s.heights s.len 0 inside)
+        ∙ ap (λ n. get_or s.heights n 0) here
+        ∙ got s.heights 0 _ _ room known.element-self-heights.is)
+
+pub stack-impl-Stack-settle-joins-init {𝓁} : stack-impl-Stack-settle-joins-init-goal {𝓁}
+stack-impl-Stack-settle-joins-init known =
+    let is = known.fields_of-self.is in
+    (known.invariant_of-self.fits, ap weight (sym is),
+      (λ message _ _ stands. subst (Stands known.args.mode.now message) is stands),
+    subst Loose is)
+
+pub stack-impl-Stack-settle-overflow_sub-len {𝓁} : stack-impl-Stack-settle-overflow_sub-len-goal {𝓁}
+stack-impl-Stack-settle-overflow_sub-len known = omega only (known.if-len-gt1.is)
+
+pub stack-impl-Stack-settle-in_bounds-self-heights {𝓁} : stack-impl-Stack-settle-in_bounds-self-heights-goal {𝓁}
+stack-impl-Stack-settle-in_bounds-self-heights known = omega only (known.joins.invariant.0, known.if-len-gt1.is)
+
+pub stack-impl-Stack-settle-overflow_sub-len-then-len-gt1 {𝓁}
+  : stack-impl-Stack-settle-overflow_sub-len-then-len-gt1-goal {𝓁}
+stack-impl-Stack-settle-overflow_sub-len-then-len-gt1 known = omega only (known.if-len-gt1.is)
+
+pub stack-impl-Stack-settle-in_bounds-self-heights-2 {𝓁} : stack-impl-Stack-settle-in_bounds-self-heights-2-goal {𝓁}
+stack-impl-Stack-settle-in_bounds-self-heights-2 known = omega only (known.joins.invariant.0, known.if-len-gt1.is)
+
+pub stack-impl-Stack-settle-overflow_sub-len-then-heights-heights {𝓁}
+  : stack-impl-Stack-settle-overflow_sub-len-then-heights-heights-goal {𝓁}
+stack-impl-Stack-settle-overflow_sub-len-then-heights-heights known = omega only (known.if-len-gt1.is)
+
+pub stack-impl-Stack-settle-overflow_sub-len-then-heights-heights-2 {𝓁}
+  : stack-impl-Stack-settle-overflow_sub-len-then-heights-heights-2-goal {𝓁}
+stack-impl-Stack-settle-overflow_sub-len-then-heights-heights-2 known = omega only (known.if-len-gt1.is)
+
+pub stack-impl-Stack-settle-overflow_sub-len-then-heights-heights-3 {𝓁}
+  : stack-impl-Stack-settle-overflow_sub-len-then-heights-heights-3-goal {𝓁}
+stack-impl-Stack-settle-overflow_sub-len-then-heights-heights-3 known = omega only (known.if-len-gt1.is)
+
+pub stack-impl-Stack-settle-overflow_sub-len-then-heights-heights-4 {𝓁}
+  : stack-impl-Stack-settle-overflow_sub-len-then-heights-heights-4-goal {𝓁}
+stack-impl-Stack-settle-overflow_sub-len-then-heights-heights-4 known = omega only (known.if-len-gt1.is)
+
+pub stack-impl-Stack-settle-overflow_sub-len-then-heights-heights-5 {𝓁}
+  : stack-impl-Stack-settle-overflow_sub-len-then-heights-heights-5-goal {𝓁}
+stack-impl-Stack-settle-overflow_sub-len-then-heights-heights-5 known = omega only (known.if-len-gt1.is)
+
+pub stack-impl-Stack-settle-overflow_add-heights {𝓁} : stack-impl-Stack-settle-overflow_add-heights-goal {𝓁}
+stack-impl-Stack-settle-overflow_add-heights known =
+    let now = known.joins in
+    let it = join_of now.self-cvs now.self-heights now.self-len known.chaining_value-cv.result
+      known.element-self-cvs.value known.element-self-cvs-2.value
+      known.element-self-heights.value known.element-self-heights-2.value known.if-len-gt1.is
+      (omega only (now.invariant.0, known.ranges-joins.self-cvs-length))
+      (omega only (now.invariant.0, known.ranges-joins.self-heights-length)) known.element-self-heights.is
+      known.element-self-heights-2.is known.if-heights-heights.is known.element-self-cvs.is known.element-self-cvs-2.is
+        in
+    low_enough it (omega only (now.invariant.1, known.requires))
+
+pub stack-impl-Stack-settle-joins-preserved {𝓁} : stack-impl-Stack-settle-joins-preserved-goal {𝓁}
+stack-impl-Stack-settle-joins-preserved known =
+    let now = known.joins in
+    let it = join_of now.self-cvs now.self-heights now.self-len known.chaining_value-cv.result
+      known.element-self-cvs.value known.element-self-cvs-2.value
+      known.element-self-heights.value known.element-self-heights-2.value known.if-len-gt1.is
+      (omega only (now.invariant.0, known.ranges-joins.self-cvs-length))
+      (omega only (now.invariant.0, known.ranges-joins.self-heights-length)) known.element-self-heights.is
+      known.element-self-heights-2.is known.if-heights-heights.is known.element-self-cvs.is known.element-self-cvs-2.is
+        in
+    let is_cv = known.chaining_value-cv.ensures.value ∙ ap chaining_value known.parent.ensures.value in
+    (omega only (now.invariant.0), same_weight it ∙ now.invariant.1,
+    (λ message fits few stands.
+      still_stands it known.args.mode.now message is_cv (omega only (fits, now.invariant.1)) few
+        (now.invariant.2 message fits few stands)),
+    λ loose. still_loose it (now.invariant.3 loose))
+
+pub stack-impl-Stack-settle-joins-smaller {𝓁} : stack-impl-Stack-settle-joins-smaller-goal {𝓁}
+stack-impl-Stack-settle-joins-smaller known = omega only (known.if-len-gt1.is)
+
+pub stack-impl-Stack-settle-invariant_of-self {𝓁} : stack-impl-Stack-settle-invariant_of-self-goal {𝓁}
+stack-impl-Stack-settle-invariant_of-self known = record { fits = known.joins.invariant.0 }
+
+pub stack-impl-Stack-settle-returns-clause-weight {𝓁} : stack-impl-Stack-settle-returns-clause-weight-goal {𝓁}
+stack-impl-Stack-settle-returns-clause-weight known = ap weight known.end-self ∙ known.joins.invariant.1
+
+pub stack-impl-Stack-settle-returns-clause-stands {𝓁} : stack-impl-Stack-settle-returns-clause-stands-goal {𝓁}
+stack-impl-Stack-settle-returns-clause-stands known message fits few stands =
+    subst (Stands known.args.mode.now message) (sym known.end-self) (known.joins.invariant.2 message fits few stands)
+
+pub stack-impl-Stack-settle-returns-clause-strict {𝓁} : stack-impl-Stack-settle-returns-clause-strict-goal {𝓁}
+stack-impl-Stack-settle-returns-clause-strict known loose =
+    let now = known.joins in
+    subst (Strict 0) (sym known.end-self)
+      (settled now.self-cvs now.self-heights now.self-len
+        (elim known.not-then-len-gt1.branch [
+          | inl way ↦ inl way.if-len-gt1.is
+          | inr way ↦
+            let low = got now.self-heights 0 (now.self-len - 2) way.element-self-heights.value
+              (omega only (now.invariant.0, way.if-len-gt1.is, known.ranges-joins.self-heights-length))
+              way.element-self-heights.is in
+            let high = got now.self-heights 0 (now.self-len - 1) way.element-self-heights-2.value
+              (omega only (now.invariant.0, way.if-len-gt1.is, known.ranges-joins.self-heights-length))
+              way.element-self-heights-2.is in
+            inr (λ same. way.if-heights-heights.is (sym low ∙ same ∙ high))
+        ])
+        (now.invariant.3 loose))
+
+nothing_left : (rest : List ℕ) → length rest ≡ 0 → rest ≡ []
+nothing_left [] is = refl
+nothing_left (x ∷ rest) is = absurd (omega only (is))
+
+-- ---- `hasher.rt`
+
+pub hasher-root-returns-then-len-le1024 {𝓁} : hasher-root-returns-then-len-le1024-goal {𝓁}
+hasher-root-returns-then-len-le1024 known =
+    known.chunk.ensures.value
+    ∙ sym
+        (is_chunk known.args.mode.now 0 known.args.input.now
+          (omega only (known.if-len-le1024.is, known.len.ensures.value)))
+
+pub hasher-root-returns-then-len-le131072 {𝓁} : hasher-root-returns-then-len-le131072-goal {𝓁}
+hasher-root-returns-then-len-le131072 known =
+    known.parent.ensures.value
+    ∙ of_halves known.args.mode.now known.args.input.now _ _ known.halves-left.ensures.value
+
+pub hasher-root-returns {𝓁} : hasher-root-returns-goal {𝓁}
+hasher-root-returns known =
+    known.top.ensures.value known.args.mode.now known.args.input.now
+      (known.absorb.ensures.value known.args.mode.now [] known.with-hasher.ensures.value)
+
+pub hasher-impl-Hasher-absorb-returns-then-len-room {𝓁} : hasher-impl-Hasher-absorb-returns-then-len-room-goal {𝓁}
+hasher-impl-Hasher-absorb-returns-then-len-room known mode message after =
+    let s = known.fields_of-self in
+    let sound = known.invariant_of-self.sound in
+    let before : Hasher = record { mode = s.mode; stack = s.stack; chunks = s.chunks; kept = take s.kept s.buffer; } in
+    let size : length before.kept ≡ s.kept =
+      length-take_of_le s.kept s.buffer
+        (omega only (known.invariant_of-self.fits, known.ranges-fields_of-self.self-buffer-length)) in
+    let input = known.args.input.now in
+    let more = known.len-then-len-room.ensures.value in
+    let fits : s.kept + length input ≤ 1024 =
+      omega only (known.if-len-room.is, known.len.ensures.value, known.room.is, known.invariant_of-self.fits) in
+    let is = filled s.buffer known.borrow-put.new input s.kept (s.kept + known.len-then-len-room.result)
+      (omega only (fits, known.ranges-fields_of-self.self-buffer-length)) (omega only (more)) known.put.ensures.value in
+    subst (After mode (message ++ input)) (sym known.end-self)
+      (ends before _ input message mode refl
+        (λ message after.
+          subst (Follows s.mode (message ++ input) s.stack s.chunks) (sym is)
+            (begins before input message sound.weighs after))
+        (subst (After mode message) s.is after))
+
+pub hasher-impl-Hasher-absorb-push-requires {𝓁} : hasher-impl-Hasher-absorb-push-requires-goal {𝓁}
+hasher-impl-Hasher-absorb-push-requires known =
+    let sound = known.invariant_of-self.sound in
+    omega only
+      (room_left known.fields_of-self.stack (omega only (sound.weighs, sound.few)) (sound.strict known.if-kept-gt0.is))
+
+pub hasher-impl-Hasher-absorb-subtrees-init {𝓁} : hasher-impl-Hasher-absorb-subtrees-init-goal {𝓁}
+hasher-impl-Hasher-absorb-subtrees-init known =
+    let s = known.fields_of-self in
+    let sound = known.invariant_of-self.sound in
+    let before : Hasher = record { mode = s.mode; stack = s.stack; chunks = s.chunks; kept = take s.kept s.buffer; } in
+    let size : length before.kept ≡ s.kept =
+      length-take_of_le s.kept s.buffer
+        (omega only (known.invariant_of-self.fits, known.ranges-fields_of-self.self-buffer-length)) in
+    let input = known.args.input.now in
+    let few : 1024 * s.chunks + length before.kept + length input < 2 ^ 64 =
+      omega only (known.requires, ap (λ h. 1024 * h.chunks + length h.kept) s.is) in
+    let now = known.if-kept-gt0 in
+    elim now.branch [
+      | inl way ↦
+        let all : s.kept + way.room.result ≡ 1024 = omega only (way.room.is, known.invariant_of-self.fits) in
+        let part = way.split_at-now.ensures.front in
+        let long : length way.split_at-now.result.0.now ≡ way.room.result =
+          ap length part
+          ∙ length-take_of_le way.room.result input (omega only (way.if-len-room.is, way.len.ensures.value)) in
+        let buffer : way.borrow-put-then-kept-gt0.new ≡ before.kept ++ take way.room.result input =
+          let size_2 : length way.borrow-put-then-kept-gt0.new
+            ≡ 1024 = way.ranges-returned-self-buffer.self-buffer-length in
+          sym (take_of_length-le way.borrow-put-then-kept-gt0.new {i = 1024} (omega only (size_2)))
+          ∙ filled s.buffer way.borrow-put-then-kept-gt0.new way.split_at-now.result.0.now s.kept 1024
+              (omega only (long, all, known.ranges-fields_of-self.self-buffer-length)) (omega only (long, all))
+              way.put-then-kept-gt0.ensures.value
+          ∙ ap (λ it. before.kept ++ it) part in
+        (way.self-kept-is,
+        subst
+          (λ h. Going h input now.self-stack now.self-chunks now.rest.now) (sym s.is)
+          (subst {A = List Entry × ℕ × List ℕ} (λ it. Going before input it.0 it.1 it.2)
+            (λ i.
+              (sym (way.self-stack-is ∙ way.push.ensures.value) i, sym way.self-chunks-is i,
+              sym (ap (λ it. it.now) way.rest-is ∙ way.split_at-now.ensures.rest) i))
+            (start_full before input way.chaining_value.result way.room.result sound.weighs few
+              (sound.strict way.if-kept-gt0.is) (omega only (size, all))
+              (omega only (way.if-len-room.is, way.len.ensures.value))
+              (way.chaining_value.ensures.value ∙ ap chaining_value way.chunk.ensures.value
+                ∙ ap (λ part. chaining_value (chunk_node s.mode s.chunks part)) buffer))))
+      | inr way ↦
+        let empty : s.kept ≡ 0 = omega only (way.if-kept-gt0.is) in
+        (way.self-kept-is ∙ empty,
+        subst
+          (λ h. Going h input now.self-stack now.self-chunks now.rest.now) (sym s.is)
+          (subst {A = List Entry × ℕ × List ℕ} (λ it. Going before input it.0 it.1 it.2)
+            (λ i. (sym way.self-stack-is i, sym way.self-chunks-is i, (sym way.rest-is i).now))
+            (start_empty before input (subst (Sound s.stack s.chunks) (sym size) sound) (size ∙ empty) few)))
+    ]
+
+pub hasher-impl-Hasher-absorb-push-then-height-eq0-requires {𝓁}
+  : hasher-impl-Hasher-absorb-push-then-height-eq0-requires-goal {𝓁}
+hasher-impl-Hasher-absorb-push-then-height-eq0-requires known =
+    let so_far = known.subtrees.invariant.1 in
+    let settle = known.settle.ensures in
+    let left = room_left known.borrow-settle.new
+      (omega only (settle.weight, so_far.weighs, so_far.few)) (settle.strict so_far.loose) in
+    omega only (left)
+
+pub hasher-impl-Hasher-absorb-push-else-height-eq0-requires {𝓁}
+  : hasher-impl-Hasher-absorb-push-else-height-eq0-requires-goal {𝓁}
+hasher-impl-Hasher-absorb-push-else-height-eq0-requires known =
+    let so_far = known.subtrees.invariant.1 in
+    let settle = known.settle.ensures in
+    let left = room_left known.borrow-settle.new
+      (omega only (settle.weight, so_far.weighs, so_far.few)) (settle.strict so_far.loose) in
+    omega only (left)
+
+pub hasher-impl-Hasher-absorb-push-else-height-eq0-2-requires {𝓁}
+  : hasher-impl-Hasher-absorb-push-else-height-eq0-2-requires-goal {𝓁}
+hasher-impl-Hasher-absorb-push-else-height-eq0-2-requires known =
+    let so_far = known.subtrees.invariant.1 in
+    let settle = known.settle.ensures in
+    let left = room_left known.borrow-settle.new
+      (omega only (settle.weight, so_far.weighs, so_far.few)) (settle.strict so_far.loose) in
+    omega only (left, ap length known.push-else-height-eq0.ensures.value)
+
+pub hasher-impl-Hasher-absorb-subtrees-preserved {𝓁} : hasher-impl-Hasher-absorb-subtrees-preserved-goal {𝓁}
+hasher-impl-Hasher-absorb-subtrees-preserved known =
+    let before = known.args.self.old in
+    let input = known.args.input.now in
+    let mode : known.fields_of-self.mode ≡ before.mode = ap (λ h. h.mode) (sym known.fields_of-self.is) in
+    let rest = known.subtrees.rest.now in
+    let more : 1024 < length rest = omega only (known.subtrees-test.is, known.len-2.ensures.value) in
+    let so_far = known.subtrees.invariant.1 in
+    let settle = known.settle.ensures in
+    let strict = settle.strict so_far.loose in
+    let stack = known.borrow-settle.new in
+    let chunks = known.subtrees.self-chunks in
+    let going = go_settled before input known.subtrees.self-stack stack chunks rest (omega only (more)) settle.weight
+      (subst
+        (λ m.
+          (message : List ℕ)
+          → 1024 * weight known.subtrees.self-stack ≤ length message
+          → length message < 2 ^ 64
+          → Stands m message known.subtrees.self-stack
+          → Stands m message stack)
+        mode settle.stands)
+      strict so_far in
+    let height = known.smaller.height in
+    let (seven, top) = known.smaller.invariant in
+    let power : 2 ^ height ≤ 2 ^ 7 = pow-le-pow_right {n = 2} omega seven in
+    let step = no_wrap known.wide_words.address_space (1024 * 2 ^ height) (omega only (power)) in
+    let count : 1 * 2 ^ height % 2 ^ 64 ≡ 2 ^ height = omega only (power) in
+    let fits : 1024 * 2 ^ height ≤ length rest =
+      omega only (known.smaller-test.is, step, known.len-4.ensures.value) in
+    let two = known.split_at-now-2 in
+    let front = two.ensures.front ∙ ap (λ n. take n rest) step in
+    let back = two.ensures.rest ∙ ap (λ n. drop n rest) step in
+    (known.subtrees.invariant.0,
+    elim known.if-height-eq0.branch [
+      | inl way ↦
+        let zero_is = way.if-height-eq0.is in
+        let one : 1024 * 2 ^ height ≡ 1024 = ap (λ h. 1024 * 2 ^ h) zero_is in
+        let is_stack = way.self-stack-is ∙ way.push-then-height-eq0.ensures.value in
+        subst (λ s. Going before input s (chunks + 1 * 2 ^ height % 2 ^ 64) two.result.1.now) (sym is_stack)
+          (go_one before input stack chunks (chunks + 1 * 2 ^ height % 2 ^ 64) rest two.result.1.now
+            way.chaining_value-then-height-eq0.result more strict
+            (ap (λ n. chunks + n) (count ∙ ap (λ h. 2 ^ h) zero_is)) (back ∙ ap (λ n. drop n rest) one)
+            (way.chaining_value-then-height-eq0.ensures.value
+              ∙ ap chaining_value way.chunk-then-height-eq0.ensures.value
+              ∙ λ i. chaining_value (chunk_node (mode i) chunks ((front ∙ ap (λ n. take n rest) one) i)))
+            going)
+      | inr way ↦
+        let low = height - 1 in
+        let is : height ≡ suc low =
+          let cases : (height ≡ 0) ⊎ (height ≡ suc low) = omega in
+          elim cases [ inl zero_is ↦ absurd (way.if-height-eq0.is zero_is) | inr more ↦ more ] in
+        let is_stack = way.self-stack-is ∙ way.push-else-height-eq0-2.ensures.value
+          ∙ ap (λ s. (low, way.halves-left.result.1) ∷ s) way.push-else-height-eq0.ensures.value in
+        subst (λ s. Going before input s (chunks + 1 * 2 ^ height % 2 ^ 64) two.result.1.now) (sym is_stack)
+          (go_two before input stack chunks (chunks + 1 * 2 ^ height % 2 ^ 64) low rest two.result.1.now
+            way.halves-left.result.0 way.halves-left.result.1
+            (subst (λ h. 1024 * 2 ^ h ≤ length rest) is fits)
+            (subst (λ h. Strict h stack) is (raised height stack top strict))
+            (ap (λ n. chunks + n) (count ∙ ap (λ h. 2 ^ h) is)) (back ∙ ap (λ h. drop (1024 * 2 ^ h) rest) is)
+            (subst {A = Mode × List ℕ}
+              (λ it. Halves it.0 chunks it.1 way.halves-left.result.0 way.halves-left.result.1)
+              (λ i. (mode i, (front ∙ ap (λ h. take (1024 * 2 ^ h) rest) is) i)) way.halves-left.ensures.value)
+            going)
+    ])
+
+pub hasher-impl-Hasher-absorb-invariant_of-self-2 {𝓁} : hasher-impl-Hasher-absorb-invariant_of-self-2-goal {𝓁}
+hasher-impl-Hasher-absorb-invariant_of-self-2 known =
+    let so_far = known.subtrees.invariant.1 in
+    let now = known.if-len-gt0-2 in
+    let rest = known.subtrees.rest.now in
+    let size = known.len-5.ensures.value in
+    let short : length rest ≤ 1024 = omega only (known.subtrees-test.is, known.len-2.ensures.value) in
+    elim now.branch [
+      | inl way ↦
+        let settle = way.settle-then-len-gt0.ensures in
+        let strict = settle.strict so_far.loose in
+        let kept = way.self-kept-is ∙ way.len-kept.ensures.value in
+        record {
+          fits = omega only (kept, short);
+          sound = record {
+            weighs = ap weight way.self-stack-is ∙ settle.weight ∙ so_far.weighs;
+            few = omega only (so_far.few, kept);
+            loose = subst Loose (sym way.self-stack-is) (strict-loose 0 _ strict);
+            strict = λ _. subst (Strict 0) (sym way.self-stack-is) strict;
+            unfinished = λ empty. absurd (omega only (empty, kept, way.if-len-gt0-2.is, size));
+          };
+        }
+      | inr way ↦
+        let kept = way.self-kept-is ∙ known.subtrees.invariant.0 in
+        record {
+          fits = omega only (kept);
+          sound = record {
+            weighs = ap weight way.self-stack-is ∙ so_far.weighs;
+            few = omega only (so_far.few, kept);
+            loose = subst Loose (sym way.self-stack-is) so_far.loose;
+            strict = λ more. absurd (omega only (more, kept));
+            unfinished = λ _.
+              subst (λ s. (length s ≡ 0) ⊎ (2 ≤ length s)) (sym way.self-stack-is)
+                (so_far.unfinished (omega only (way.if-len-gt0-2.is, size)));
+          };
+        }
+    ]
+
+pub hasher-impl-Hasher-absorb-returns {𝓁} : hasher-impl-Hasher-absorb-returns-goal {𝓁}
+hasher-impl-Hasher-absorb-returns known mode message after =
+    let so_far = known.subtrees.invariant.1 in
+    let now = known.if-len-gt0-2 in
+    let rest = known.subtrees.rest.now in
+    let size = known.len-5.ensures.value in
+    let short : length rest ≤ 1024 = omega only (known.subtrees-test.is, known.len-2.ensures.value) in
+    let before = known.args.self.old in
+    let input = known.args.input.now in
+    let same : known.fields_of-self.mode ≡ before.mode = ap (λ h. h.mode) (sym known.fields_of-self.is) in
+    let after_all : (message : List ℕ)
+        → After before.mode message before
+        → Follows before.mode (message ++ input) now.self-stack known.subtrees.self-chunks
+            (take now.self-kept now.self-buffer) =
+      elim now.branch [
+        | inl way ↦ λ message after.
+          let settle = way.settle-then-len-gt0.ensures in
+          let more : 0 < length rest = omega only (way.if-len-gt0-2.is, size) in
+          let going = go_settled before input known.subtrees.self-stack way.borrow-settle-then-len-gt0.new
+            known.subtrees.self-chunks rest more settle.weight
+            (subst
+              (λ m.
+                (message : List ℕ)
+                → 1024 * weight known.subtrees.self-stack ≤ length message
+                → length message < 2 ^ 64
+                → Stands m message known.subtrees.self-stack
+                → Stands m message way.borrow-settle-then-len-gt0.new)
+              same settle.stands)
+            (settle.strict so_far.loose) so_far in
+          let kept : take now.self-kept now.self-buffer ≡ rest =
+            (λ i. take (way.self-kept-is i) (way.self-buffer-is i))
+            ∙ filled known.if-kept-gt0.self-buffer way.borrow-put-then-len-gt0.new rest 0 way.len-kept.result
+                (omega only (short, known.ranges-if-kept-gt0.self-buffer-length))
+                (omega only (way.len-kept.ensures.value))
+                way.put-then-len-gt0.ensures.value in
+          subst {A = List Entry × List ℕ}
+            (λ it. Follows before.mode (message ++ input) it.0 known.subtrees.self-chunks it.1)
+            (λ i. (sym way.self-stack-is i, sym kept i)) (going.follows message after)
+        | inr way ↦ λ message after.
+          let kept : take now.self-kept now.self-buffer ≡ rest =
+            ap (λ n. take n now.self-buffer) (way.self-kept-is ∙ known.subtrees.invariant.0)
+            ∙ sym (nothing_left rest (omega only (way.if-len-gt0-2.is, size))) in
+          subst {A = List Entry × List ℕ}
+            (λ it. Follows before.mode (message ++ input) it.0 known.subtrees.self-chunks it.1)
+            (λ i. (sym way.self-stack-is i, sym kept i)) (so_far.follows message after)
+      ] in
+    subst (After mode (message ++ input)) (sym known.end-self) (ends before _ input message mode same after_all after)
+
+pub hasher-impl-Hasher-top-returns-then-len-eq0 {𝓁} : hasher-impl-Hasher-top-returns-then-len-eq0-goal {𝓁}
+hasher-impl-Hasher-top-returns-then-len-eq0 known mode message after =
+    let s = known.fields_of-self in
+    let sound = known.invariant_of-self.sound in
+    let before : Hasher = record { mode = s.mode; stack = s.stack; chunks = s.chunks; kept = take s.kept s.buffer; } in
+    let size : length before.kept ≡ s.kept =
+      length-take_of_le s.kept s.buffer
+        (omega only (known.invariant_of-self.fits, known.ranges-fields_of-self.self-buffer-length)) in
+    known.chunk.ensures.value ∙ ap (chunk_node s.mode 0) known.split_at.ensures.front
+    ∙ only_kept mode message before sound.weighs (omega only (known.if-len-eq0.is, known.len.ensures.value))
+        (omega only (size, known.invariant_of-self.fits)) (subst (After mode message) s.is after)
+
+pub hasher-impl-Hasher-top-loop-skip-init {𝓁} : hasher-impl-Hasher-top-loop-skip-init-goal {𝓁}
+hasher-impl-Hasher-top-loop-skip-init known =
+    let s = known.fields_of-self in
+    let sound = known.invariant_of-self.sound in
+    let before : Hasher = record { mode = s.mode; stack = s.stack; chunks = s.chunks; kept = take s.kept s.buffer; } in
+    let size : length before.kept ≡ s.kept =
+      length-take_of_le s.kept s.buffer
+        (omega only (known.invariant_of-self.fits, known.ranges-fields_of-self.self-buffer-length)) in
+    let now = known.if-kept-gt0 in
+    let filled_in : 0 < length s.stack =
+      let cases : (length s.stack ≡ 0) ⊎ (0 < length s.stack) = omega in
+      elim cases [ inl empty ↦ absurd (known.if-len-eq0.is (known.len.ensures.value ∙ empty)) | inr more ↦ more ] in
+    elim now.branch [
+      | inl way ↦
+        (omega only (way.skip-is, filled_in),
+        λ message after.
+          subst (λ n. Folding s.mode message (drop n s.stack) now.cv) (sym way.skip-is)
+            (from_kept s.mode message before now.cv sound.weighs (sound.strict way.if-kept-gt0.is)
+              (omega only (size, way.if-kept-gt0.is)) (omega only (size, known.invariant_of-self.fits))
+              (way.cv-is ∙ way.chaining_value-cv.ensures.value ∙ ap chaining_value way.chunk-then-kept-gt0.ensures.value
+                ∙ ap (λ part. chaining_value (chunk_node s.mode s.chunks part))
+                  way.split_at-then-kept-gt0.ensures.front)
+              (subst (After s.mode message) s.is after)))
+      | inr way ↦
+        let empty : s.kept ≡ 0 = omega only (way.if-kept-gt0.is) in
+        let two : 2 ≤ length s.stack =
+          elim (sound.unfinished empty) [ inl nothing ↦ absurd (omega only (nothing, filled_in)) | inr more ↦ more ] in
+        (omega only (way.skip-is, two),
+        λ message after.
+          let it = subst (After s.mode message) s.is after in
+          subst {A = ℕ × List ℕ} (λ now. Folding s.mode message (drop now.0 s.stack) now.1)
+            (λ i. (sym way.skip-is i, sym (way.cv-is ∙ known.get-cv.ensures.value) i))
+            (from_first s.mode message s.stack filled_in (omega only (it.size, size, empty, sound.weighs)) sound.loose
+              it.stands))
+    ]
+
+pub hasher-impl-Hasher-top-loop-skip-preserved {𝓁} : hasher-impl-Hasher-top-loop-skip-preserved-goal {𝓁}
+hasher-impl-Hasher-top-loop-skip-preserved known =
+    let s = known.fields_of-self in
+    let sound = known.invariant_of-self.sound in
+    let now = known.loop-skip in
+    let size = known.len-2.ensures.value in
+    let short : length (take s.kept s.buffer) ≤ s.kept = omega only (length-take s.kept s.buffer) in
+    (omega only (known.skip.is, known.loop-skip-test.is, size),
+    λ message after.
+      let it = subst (After s.mode message) s.is after in
+      step_down s.mode message s.stack now.skip known.skip.result now.cv known.chaining_value-cv-2.result
+        now.invariant.0
+        (omega only (it.size, short, sound.few)) (omega only (known.skip.is))
+        (known.chaining_value-cv-2.ensures.value ∙ ap chaining_value known.parent.ensures.value
+          ∙ ap (λ left. chaining_value (parent s.mode left now.cv)) known.get.ensures.value)
+        (now.invariant.1 message after))
+
+pub hasher-impl-Hasher-top-returns {𝓁} : hasher-impl-Hasher-top-returns-goal {𝓁}
+hasher-impl-Hasher-top-returns known mode message after =
+    let s = known.fields_of-self in
+    let sound = known.invariant_of-self.sound in
+    let now = known.loop-skip in
+    let size = known.len-2.ensures.value in
+    let short : length (take s.kept s.buffer) ≤ s.kept = omega only (length-take s.kept s.buffer) in
+    let it = subst (After mode message) s.is after in
+    let this : After s.mode message known.args.self.now =
+      subst (λ m. After m message known.args.self.now) (sym it.same_mode) after in
+    known.parent-2.ensures.value ∙ ap (λ left. parent s.mode left now.cv) known.get-2.ensures.value
+    ∙ last_down s.mode message s.stack now.skip now.cv now.invariant.0 (omega only (known.loop-skip-test.is, size))
+        (omega only (it.size, short, sound.few)) (now.invariant.1 message this)
+    ∙ ap (λ m. root m message) it.same_mode
+
+-- ---- `output.rt`
+
+pub output-impl-OutputReader-fill-loop-at-init {𝓁} : output-impl-OutputReader-fill-loop-at-init-goal {𝓁}
+unfolding output
+output-impl-OutputReader-fill-loop-at-init known =
+    let s = known.fields_of-self in
+    (omega, ap (λ r. r.top) (sym s.is), ap (λ r. r.position) (sym s.is) ∙ omega,
+    sym (paste-nothing 0 known.args.buf.old))
+
+pub output-impl-OutputReader-fill-loop-at-preserved {𝓁} : output-impl-OutputReader-fill-loop-at-preserved-goal {𝓁}
+output-impl-OutputReader-fill-loop-at-preserved known =
+    let top = known.args.self.old.top in
+    let position = known.args.self.old.position in
+    let now = known.loop-at in
+    let (inside, same_top, place, written) = now.invariant in
+    let next = known.after-if-skip-eq0 in
+    let skip = known.skip.result in
+    let size = now.buf-keeps_length in
+    let left : known.left.result ≡ length now.buf - now.at = omega only (known.left.is, known.len-3.ensures.value) in
+    let parts : now.self-position ≡ 64 * (now.self-position / 64) + skip = omega only (known.skip.is) in
+    elim next.branch [
+      | inl way ↦
+        let fits : now.at + 512 ≤ length now.buf =
+          omega only (way.if-left-ge512.is, left, known.loop-at-test.is, known.len-2.ensures.value) in
+        let start : 64 * (now.self-position / 64) ≡ position + now.at =
+          omega only (parts, way.if-skip-eq0.is, place) in
+        (omega only (way.at-is, way.at.is, next.buf-keeps_length, fits), same_top,
+        omega only (way.self-position-is, way.at-is, way.at.is, place),
+        way.buf-is
+        ∙ more_output top position now.at 512 next.at known.args.buf.old now.buf way.borrow-output_blocks.new _
+            (omega only (fits, size)) (omega only (way.at-is, way.at.is)) (λ i. output (same_top i) (start i) 512)
+            way.output_blocks.ensures.value written)
+      | inr way ↦
+        let count = way.if-left-skip.count in
+        let few : (count ≤ known.left.result) × (skip + count ≤ 64) =
+          elim way.if-left-skip.branch [
+            | inl few ↦
+              (omega only (few.count-is), omega only (few.count-is, few.if-left-skip.is, known.skip.is))
+            | inr much ↦
+              (omega only (much.count-is, much.count.is, much.if-left-skip.is),
+              omega only (much.count-is, much.count.is, known.skip.is))
+          ] in
+        let fits : now.at + count ≤ length now.buf = omega only (few.0, left, inside) in
+        let start : 64 * (now.self-position / 64) + skip ≡ position + now.at = omega only (parts, place) in
+        let piece : way.split_at-else-skip-eq0.result.0.now ≡ output top (position + now.at) count =
+          way.split_at-else-skip-eq0.ensures.front
+          ∙ ap (take count) (way.split_at.ensures.rest ∙ ap (drop skip) way.output_block-block.ensures.value)
+          ∙ sym (in_a_block known.fields_of-self.node (now.self-position / 64) skip count few.1)
+          ∙ λ i. output (same_top i) (start i) count in
+        (omega only (way.at-is, way.at.is, next.buf-keeps_length, fits), same_top,
+        omega only (way.self-position-is, way.at-is, way.at.is, place),
+        way.buf-is
+        ∙ more_output top position now.at count next.at known.args.buf.old now.buf way.borrow-put.new _
+            (omega only (fits, size)) (omega only (way.at-is, way.at.is)) piece way.put.ensures.value written)
+    ]
+
+pub output-impl-OutputReader-fill-returns-clause-bytes {𝓁} : output-impl-OutputReader-fill-returns-clause-bytes-goal {𝓁}
+output-impl-OutputReader-fill-returns-clause-bytes known =
+    let top = known.args.self.old.top in
+    let position = known.args.self.old.position in
+    let old = known.args.buf.old in
+    let now = known.loop-at in
+    let all : now.at ≡ length old =
+      omega only (now.invariant.0, known.loop-at-test.is, known.len-2.ensures.value, now.buf-keeps_length) in
+    let size = length-output top position now.at in
+    known.end-buf ∙ now.invariant.3
+    ∙ (λ i. output top position now.at ++ drop_of_length-le old {i = 0 + length (output top position now.at)}
+        (omega only (size, all)) i)
+    ∙ append-nil (output top position now.at) ∙ ap (output top position) all
+
+-- ---- `hash.rt`
+
+pub hash-value-returns {𝓁} : hash-value-returns-goal {𝓁}
+unfolding value
+hash-value-returns known = grind_qf
+
+pub hash-impl-PartialEq-for-Hash-eq-returns {𝓁} : hash-impl-PartialEq-for-Hash-eq-returns-goal {𝓁}
+hash-impl-PartialEq-for-Hash-eq-returns known =
+    known.eq.ensures.value ∙ λ i. equal (sym known.fields_of-self.is i) (sym known.fields_of-other.is i)
+
+pub hash-impl-Hash-to_hex-loop-i-preserved {𝓁} : hash-impl-Hash-to_hex-loop-i-preserved-goal {𝓁}
+hash-impl-Hash-to_hex-loop-i-preserved known =
+    let i = known.loop-i.i in
+    let digest = known.args.self.now in
+    let byte = known.element-self-field-0.value in
+    let size = known.ranges-fields_of-self.self-field-0-length in
+    let here = got known.fields_of-self.field-0 0 i byte (omega only (size, known.loop-i-test.is))
+      known.element-self-field-0.is in
+    write_two i _ known.loop-i.text digest known.element-value.value known.element-value-2.value byte
+      (omega only (known.loop-i-test.is, known.ranges-loop-i.text-length))
+      (next_is known.wide_words.address_space i (omega only (known.loop-i-test.is)))
+      (ap (λ it. get_or it i 0) known.fields_of-self.is ∙ here) (high_digit byte _ known.element-value.is)
+      (low_digit byte _ known.element-value-2.is) known.loop-i.invariant
+
+pub hash-impl-Hash-to_hex-invariant_of-result {𝓁} : hash-impl-Hash-to_hex-invariant_of-result-goal {𝓁}
+hash-impl-Hash-to_hex-invariant_of-result known =
+    let s = known.fields_of-self in
+    let size = known.ranges-fields_of-self.self-field-0-length in
+    record {
+      utf8 = hex_utf8 s.field-0 known.loop-i.text (each_byte s.field-0 known.ranges-fields_of-self.self-field-0-items)
+        (all_written known.loop-i.text s.field-0 (omega only (size, known.ranges-loop-i.text-length))
+          (λ j below.
+            subst (Written known.loop-i.i known.loop-i.text) s.is known.loop-i.invariant j
+              (omega only (below, size, known.loop-i-test.is))));
+    }
+
+pub hash-impl-Hash-to_hex-returns {𝓁} : hash-impl-Hash-to_hex-returns-goal {𝓁}
+hash-impl-Hash-to_hex-returns known =
+    let s = known.fields_of-self in
+    let size = known.ranges-fields_of-self.self-field-0-length in
+    all_written known.loop-i.text s.field-0 (omega only (size, known.ranges-loop-i.text-length))
+      (λ j below.
+        subst (Written known.loop-i.i known.loop-i.text) s.is known.loop-i.invariant j
+          (omega only (below, size, known.loop-i-test.is)))
+    ∙ ap to_hex (sym s.is)
+
+pub hash-read-returns-then-low-gt15 {𝓁} : hash-read-returns-then-low-gt15-goal {𝓁}
+hash-read-returns-then-low-gt15 known =
+    let text = known.args.text.now in
+    let i = known.loop-i.i in
+    let size : length text ≡ 64 = omega only (known.if-len-ne64.is, known.len.ensures.value) in
+    let below = known.loop-i-test.is in
+    elim known.after-if-high-gt15-2.branch [
+      | inl way ↦
+        read_bad text (2 * i) known.element-text.value size (omega only (below))
+          (got text 0 (2 * i) _ (omega only (size, below)) known.element-text.is)
+          (omega only (way.if-high-gt15.is, known.value-high.ensures.value))
+      | inr way ↦
+        read_bad text (2 * i + 1) known.element-text-2.value size (omega only (below))
+          (got text 0 (2 * i + 1) _ (omega only (size, below)) known.element-text-2.is)
+          (omega only (way.if-low-gt15.is, known.value-low.ensures.value))
+    ]
+
+pub hash-read-loop-i-preserved {𝓁} : hash-read-loop-i-preserved-goal {𝓁}
+hash-read-loop-i-preserved known =
+    let text = known.args.text.now in
+    let i = known.loop-i.i in
+    let below = known.loop-i-test.is in
+    let size : length text ≡ 64 = omega only (known.if-len-ne64.is, known.len.ensures.value) in
+    read_two i _ text known.loop-i.bytes known.element-text.value known.element-text-2.value known.value-high.result
+      known.value-low.result (omega only (below, known.ranges-loop-i.bytes-length))
+      (next_is known.wide_words.address_space i (omega only (below)))
+      (got text 0 (2 * i) _ (omega only (size, below)) known.element-text.is)
+      (got text 0 (2 * i + 1) _ (omega only (size, below)) known.element-text-2.is) known.value-high.ensures.value
+      known.value-low.ensures.value known.if-high-gt15.is known.if-low-gt15.is known.loop-i.invariant
+
+pub hash-read-returns {𝓁} : hash-read-returns-goal {𝓁}
+hash-read-returns known =
+    read_all known.args.text.now known.loop-i.bytes (omega only (known.if-len-ne64.is, known.len.ensures.value))
+      known.ranges-loop-i.bytes-length
+      (λ j below. known.loop-i.invariant j (omega only (below, known.loop-i-test.is)))

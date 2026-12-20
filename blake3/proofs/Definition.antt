@@ -1,0 +1,91 @@
+-- Copyright 2026 The blake3-rattle Authors
+-- SPDX-License-Identifier: GPL-3.0-only
+
+-- Checks of the specification itself, in which no code has a part.
+
+from Prim.Native.Nat use suc, zero, ℕ, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌, ◌≤◌
+from Rattle.blake3.crate.proofs.Stack use low_height
+from Rattle.blake3.crate.proofs.Tree use split
+from Rattle.blake3.specs.Blake3 use
+    Mode, chain, chaining_value, chunk_node, compress, g, hash, node, output, parent, root, round, rounds, serialize,
+    subtree, word
+from native.List use drop, length, replicate, take
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Logic use inl, inr, ◌⊎◌
+from std.Path use refl, ◌∙◌, ◌≡◌
+
+-- ---- Published digests
+
+-- The checker computes them from the definition. "foo" is from the tests of the Rust crate.
+text-foo : List ℕ
+text-foo = [ 0x66, 0x6f, 0x6f ]
+
+digest-foo : hash text-foo
+    ≡ [ 0x04, 0xe0, 0xbb, 0x39, 0xf3, 0x0b, 0x1a, 0x3f, 0xeb, 0x89, 0xf5, 0x36, 0xc9, 0x3b, 0xe1, 0x50,
+        0x55, 0x48, 0x2d, 0xf7, 0x48, 0x67, 0x4b, 0x00, 0xd2, 0x6e, 0x5a, 0x75, 0x77, 0x77, 0x02, 0xe9 ]
+unfolding chain chunk_node compress g output round rounds serialize subtree word text-foo
+digest-foo = refl
+
+-- "IETF", from section B.1 of the Internet-Draft draft-aumasson-blake3-00
+text-ietf : List ℕ
+text-ietf = [ 0x49, 0x45, 0x54, 0x46 ]
+
+digest-ietf : hash text-ietf
+    ≡ [ 0x83, 0xa2, 0xde, 0x1e, 0xe6, 0xf4, 0xe6, 0xab, 0x68, 0x68, 0x89, 0x24, 0x8f, 0x4e, 0xc0, 0xcf,
+        0x4c, 0xc5, 0x70, 0x94, 0x46, 0xa6, 0x82, 0xff, 0xd1, 0xcb, 0xb4, 0xd6, 0x16, 0x51, 0x81, 0xe2 ]
+unfolding chain chunk_node compress g output round rounds serialize subtree word text-ietf
+digest-ietf = refl
+
+-- Two chunks, from its section B.2. The title there says `keyed_hash`, but the steps that follow have neither a key nor
+-- its flag.
+text-two : List ℕ
+text-two = replicate 1024 0xaa ++ replicate 1024 0xbb
+
+digest-two : hash text-two
+    ≡ [ 0xe7, 0x9d, 0x28, 0x38, 0x91, 0x5a, 0xcc, 0xd3, 0xb2, 0x1b, 0xb0, 0xba, 0x76, 0xb5, 0xed, 0xf8,
+        0xdc, 0x08, 0xd3, 0xd7, 0x8d, 0x0d, 0xb6, 0x5b, 0x71, 0x3f, 0x0f, 0x37, 0xec, 0x58, 0xc3, 0x46 ]
+unfolding chain chunk_node compress g output round rounds serialize subtree word text-two replicate
+digest-two = refl
+
+-- ---- The left side of the tree
+
+-- `k` is the logarithm of `n` to the base 2, rounded down.
+abbrev IsLog : (n k : ℕ) → Type 0
+IsLog n k = (2 ^ k ≤ n) × (n < 2 ^ suc k)
+
+log_of : (limit n : ℕ) → 0 < n → n < 2 ^ limit → (k : ℕ) × IsLog n k
+log_of zero n some few = absurd omega
+log_of (suc limit) n some few =
+    let cases : (n < 2 ^ limit) ⊎ (2 ^ limit ≤ n) = omega in
+    elim cases [ inl less ↦ log_of limit n some less | inr more ↦ (limit, (more, few)) ]
+
+-- Section 2.1 of the paper has a formula for the length of the left side, 2 ^ (10 + floor(log2(floor((length - 1) /
+-- 1024)))). The definition in `Blake3` agrees, for every text of more than one chunk.
+left_side : (mode : Mode) (message : List ℕ)
+    → 1024 < length message
+    → length message ≤ 2 ^ 64
+    → (k : ℕ)
+      × IsLog ((length message - 1) / 1024) k
+      × (root mode message
+        ≡ parent mode
+            (chaining_value (node mode 0 (take (2 ^ (10 + k)) message)))
+            (chaining_value (node mode (2 ^ k) (drop (2 ^ (10 + k)) message))))
+left_side mode message long fits =
+    let n : ℕ = (length message - 1) / 1024 in
+    let (k, (low, high)) = log_of 54 n omega omega in
+    let below : k < 54 = low_height k 54 omega in
+    let size : 1024 * 2 ^ k ≡ 2 ^ (10 + k) = power k in
+    let first : 0 + 2 ^ k ≡ 2 ^ k = omega in
+    let many : 1024 * 2 ^ k < length message = omega only (low, long) in
+    let few : length message ≤ 1024 * 2 ^ suc k = omega only (high, long) in
+    (k, (low, high),
+    split mode k 0 message below many few
+    ∙ λ i. parent mode
+        (chaining_value (node mode 0 (take (size i) message)))
+        (chaining_value (node mode (first i) (drop (size i) message))))
+  where
+    power : (k : ℕ) → 1024 * 2 ^ k ≡ 2 ^ (10 + k)
+    power zero = refl
+    power (suc k) =
+        let next : 10 + suc k ≡ suc (10 + k) = omega in
+        rw next (omega (power k))

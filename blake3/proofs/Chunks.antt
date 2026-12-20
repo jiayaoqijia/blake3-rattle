@@ -1,0 +1,56 @@
+-- Copyright 2026 The blake3-rattle Authors
+-- SPDX-License-Identifier: GPL-3.0-only
+
+-- One chunk: the last block comes after the others.
+
+from Prim.Native.Nat use bit_or, suc, zero, ℕ, ◌*◌, ◌-◌, ◌/◌, ◌<◌, ◌≤◌
+from Rattle.blake3.specs.Blake3 use Mode, Words, block, chain, chunk_node, opening
+from Rattle.blake3.specs.Internal use Before
+from native.List use length
+from std.List use List
+from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
+
+opening_later : (mode : Mode) (n : ℕ) → 0 < n → opening mode n ≡ mode.flags
+opening_later mode zero some = absurd omega
+opening_later mode (suc n) some = refl
+
+pub one_block : (mode : Mode) (t : ℕ) (bytes h : List ℕ) (full d : ℕ)
+    → length bytes ≤ 64
+    → full ≡ 0
+    → h ≡ mode.key
+    → d ≡ bit_or (bit_or mode.flags 1) 2
+    → Before mode t bytes full h d
+unfolding chain
+one_block mode t bytes h full d few none is_h is_d = record {
+  blocks = omega;
+  chained = is_h ∙ ap (chain mode t bytes) (sym none);
+  flagged = is_d ∙ ap (λ n. bit_or (opening mode n) 2) (sym none);
+}
+
+pub more_blocks : (mode : Mode) (t : ℕ) (bytes h : List ℕ) (full d : ℕ)
+    → 64 < length bytes
+    → full ≡ (length bytes - 1) / 64
+    → h ≡ chain mode t bytes full
+    → d ≡ bit_or mode.flags 2
+    → Before mode t bytes full h d
+more_blocks mode t bytes h full d many is_full is_h is_d = record {
+  blocks = is_full;
+  chained = is_h;
+  flagged = is_d ∙ ap (λ f. bit_or f 2) (sym (opening_later mode full omega));
+}
+
+pub chunk_is : (mode : Mode) (t : ℕ) (bytes h : List ℕ) (full left d : ℕ) (m : Words)
+    → Before mode t bytes full h d
+    → m ≡ block (64 * full) bytes
+    → left ≡ length bytes - 64 * full
+    → record { h = h; m = m; t = t; b = left; d = d } ≡ chunk_node mode t bytes
+unfolding chunk_node
+chunk_is mode t bytes h full left d m before is_m is_left =
+    (λ i. record { h = before.chained i; m = is_m i; t = t; b = is_left i; d = before.flagged i })
+    ∙ λ i. let n : ℕ = before.blocks i in record {
+      h = chain mode t bytes n;
+      m = block (64 * n) bytes;
+      t = t;
+      b = length bytes - 64 * n;
+      d = bit_or (opening mode n) 2;
+    }

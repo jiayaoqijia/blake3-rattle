@@ -1,0 +1,103 @@
+-- Copyright 2026 The blake3-rattle Authors
+-- SPDX-License-Identifier: GPL-3.0-only
+
+-- The output, piece by piece.
+
+from Prim.Native.Nat use bit_or, suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌/◌, ◌<◌, ◌≤◌
+from Rattle.blake3.crate.proofs.Bytes use paste-front, paste-more
+from Rattle.blake3.specs.Blake3 use
+    Node, Words, chaining_value, compress, output, output_block, output_byte, root_flag, serialize
+from Rattle.blake3.specs.Lemmas use length-output, length-serialize, output-add
+from Rattle.blake3.specs.Internal use paste, row_bytes
+from native.List use
+    drop, drop-eq-get_or-cons, get_or, length, take, take_of_length-le
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
+
+-- Bytes of one block, from `skip` on
+pub in_a_block : (top : Node) (number skip count : ℕ)
+    → skip + count ≤ 64
+    → output top (64 * number + skip) count ≡ take count (drop skip (output_block top number))
+unfolding output
+in_a_block top number skip zero fits = refl
+in_a_block top number skip (suc n) fits =
+    let block : List ℕ = output_block top number in
+    let which : (64 * number + skip) / 64 ≡ number = omega in
+    let place : (64 * number + skip) % 64 ≡ skip = omega in
+    let next : suc (64 * number + skip) ≡ 64 * number + suc skip = omega in
+    let long = length-serialize (compress (record top { t = number; d = bit_or top.d root_flag })) in
+    let inside : skip < length block = omega (long, fits) in
+    (λ i. get_or (output_block top (which i)) (place i) 0 ∷ output top (next i) n)
+    ∙ ap (λ it. get_or block skip 0 ∷ it) (in_a_block top number (suc skip) n omega)
+    ∙ ap (take (suc n)) (sym (drop-eq-get_or-cons block skip 0 inside))
+
+pub whole_block : (top : Node) (number : ℕ) → output top (64 * number) 64 ≡ output_block top number
+whole_block top number =
+    let none : 64 * number ≡ 64 * number + 0 = omega in
+    let fits : 0 + 64 ≤ 64 = omega in
+    let long = length-serialize (compress (record top { t = number; d = bit_or top.d root_flag })) in
+    ap (λ p. output top p 64) none
+    ∙ in_a_block top number 0 64 fits
+    ∙ take_of_length-le (output_block top number) {i = 64} (omega long)
+
+-- The digest is the chaining value of the root, with the flag for it.
+pub digest_is : (top : Node)
+    → output top 0 32 ≡ row_bytes (chaining_value (record top { t = 0; d = bit_or top.d root_flag }))
+unfolding serialize
+digest_is top =
+    let fits : 0 + 32 ≤ 64 = omega in
+    let none : 0 ≡ 64 * 0 + 0 = omega in
+    ap (λ p. output top p 32) none ∙ in_a_block top 0 0 32 fits
+
+-- Four rows of 16 bytes, one after the other, into a buffer of 64
+pub four_rows : (zeros one two three all a b c d : List ℕ)
+    → length zeros ≡ 64
+    → length one ≡ 64
+    → length two ≡ 64
+    → length three ≡ 64
+    → length all ≡ 64
+    → length a ≡ 16
+    → length b ≡ 16
+    → length c ≡ 16
+    → length d ≡ 16
+    → one ≡ paste 0 zeros a
+    → two ≡ paste 16 one b
+    → three ≡ paste 32 two c
+    → all ≡ paste 48 three d
+    → all ≡ ((a ++ b) ++ c) ++ d
+four_rows zeros one two three all a b c d l0 l1 l2 l3 l4 la lb lc ld is_one is_two is_three is_all =
+    let written : (at : ℕ) (old new now front : List ℕ)
+        → length old ≡ 64
+        → length new ≡ 16
+        → at + 16 ≤ 64
+        → now ≡ paste at old new
+        → take at old ≡ front
+        → take (at + 16) now ≡ front ++ new = λ at old new now front long short fits is before.
+      ap (λ n. take (at + n) now) (sym short)
+      ∙ ap (take (at + length new)) is
+      ∙ paste-front at old new (omega (long, short, fits))
+      ∙ ap (λ it. it ++ new) before in
+    let first : take 16 one ≡ a = written 0 zeros a one [] l0 la omega is_one refl in
+    let second : take 32 two ≡ a ++ b = written 16 one b two a l1 lb omega is_two first in
+    let third : take 48 three ≡ (a ++ b) ++ c = written 32 two c three (a ++ b) l2 lc omega is_three second in
+    let fourth : take 64 all ≡ ((a ++ b) ++ c) ++ d =
+      written 48 three d all ((a ++ b) ++ c) l3 ld omega is_all third in
+    sym (take_of_length-le all {i = 64} (omega l4)) ∙ fourth
+
+-- The next bytes of the output are written behind those before.
+pub more_output : (top : Node) (position at count next : ℕ) (old now new piece : List ℕ)
+    → at + count ≤ length old
+    → next ≡ at + count
+    → piece ≡ output top (position + at) count
+    → new ≡ paste at now piece
+    → now ≡ paste 0 old (output top position at)
+    → new ≡ paste 0 old (output top position next)
+more_output top position at count next old now new piece fits is_next is_piece is_new is_now =
+    let done : List ℕ = output top position at in
+    let size = length-output top position at in
+    let long = ap length is_piece ∙ length-output top (position + at) count in
+    paste-more 0 at old done piece new (omega only (size, long, fits)) (omega only (size))
+      (is_new ∙ ap (λ it. paste at it piece) is_now)
+    ∙ ap (paste 0 old)
+        (ap (λ it. done ++ it) is_piece ∙ sym (output-add top position at count)
+          ∙ ap (output top position) (sym is_next))

@@ -1,0 +1,89 @@
+// Copyright 2026 The blake3-rattle Authors
+// SPDX-License-Identifier: GPL-3.0-only
+
+//! The stack of chaining values.
+
+use crate::node::{Mode, parent};
+use std::marker::Model;
+
+ghost { from native.List use get_or };
+
+/// Chaining values of nodes, each with its height: the node is that of 2 ^ height chunks. A contract sees the entries,
+/// the topmost first.
+#[derive(Clone, Copy)]
+pub(crate) struct Stack {
+    cvs: [[u32; 8]; 56],
+    heights: [u8; 56],
+    len: usize,
+    ghost fits: { len ≤ 56 },
+}
+
+impl Model for Stack {
+    ghost Value = { List specs.Entry };
+    ghost Stack = { λ cvs heights len. specs.entries cvs heights len };
+}
+
+impl Stack {
+    #[inline]
+    pub(crate) fn new() -> Stack
+        ensures { result ≡ [] }
+    {
+        Stack { cvs: [[0; 8]; 56], heights: [0; 56], len: 0 }
+    }
+
+    #[inline]
+    pub(crate) fn len(&self) -> usize
+        ensures { result ≡ length self.now }
+    {
+        self.len
+    }
+
+    #[inline]
+    pub(crate) fn push(&mut self, height: u8, cv: [u32; 8])
+        requires { length self.old < 56 }
+        ensures { self.new ≡ (height, cv) ∷ self.old }
+    {
+        self.cvs[self.len] = cv;
+        self.heights[self.len] = height;
+        self.len += 1;
+    }
+
+    /// The chaining value below the topmost `skip`
+    #[inline]
+    pub(crate) fn get(&self, skip: usize) -> &[u32; 8]
+        requires { skip < length self.now }
+        ensures { result.now ≡ (get_or self.now skip (0, [])).1 }
+    {
+        &self.cvs[self.len - 1 - skip]
+    }
+
+    #[inline]
+    pub(crate) fn top_height(&self) -> u8
+        requires { 0 < length self.now }
+        ensures { result ≡ (get_or self.now 0 (0, [])).0 }
+    {
+        self.heights[self.len - 1]
+    }
+
+    /// Joins the topmost two as long as they have the same height.
+    #[inline]
+    pub(crate) fn settle(&mut self, mode: &Mode)
+        requires { specs.weight self.old ≤ 2 ^ 54 }
+        ensures weight { specs.weight self.new ≡ specs.weight self.old }
+        ensures stands {
+            (message : List ℕ)
+            → 1024 * specs.weight self.old ≤ length message
+            → length message < 2 ^ 64
+            → specs.Stands mode.now message self.old
+            → specs.Stands mode.now message self.new
+        }
+        ensures strict { specs.Loose self.old → specs.Strict 0 self.new }
+    {
+        'joins: while self.len > 1 && self.heights[self.len - 2] == self.heights[self.len - 1] {
+            let cv = parent(mode, &self.cvs[self.len - 2], &self.cvs[self.len - 1]).chaining_value();
+            self.cvs[self.len - 2] = cv;
+            self.heights[self.len - 2] += 1;
+            self.len -= 1;
+        }
+    }
+}

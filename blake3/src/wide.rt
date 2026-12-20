@@ -1,0 +1,84 @@
+// Copyright 2026 The blake3-rattle Authors
+// SPDX-License-Identifier: GPL-3.0-only
+
+//! Many chunks at once, level by level.
+
+use crate::chunk::chunk;
+use crate::lanes;
+use crate::node::{Mode, parent};
+
+ghost { from native.List use get_or };
+
+/// Writes the chaining values of all chunks of `bytes`, and returns how many there are.
+#[inline(always)]
+fn leaves(mode: &Mode, first: u64, bytes: &[u8], cvs: &mut [[u32; 8]; 128]) -> usize
+    requires some { 0 < length bytes.now }
+    requires few { length bytes.now ≤ 131072 }
+    requires number { first + 256 ≤ 2 ^ 64 }
+    ensures level { specs.Level mode.now first bytes.now 0 result cvs.new }
+    ensures few { result ≤ 128 }
+{
+    let whole = bytes.len() / 1024;
+    let mut n = 0;
+    'eights: while whole - n > 3 {
+        let count = if whole - n < 8 { whole - n } else { 8 };
+        lanes::chunks(mode, first + n as u64, bytes, 1024 * n, count, cvs, n);
+        n += count;
+    }
+    'ones: while n < whole {
+        cvs[n] = chunk(mode, first + n as u64, bytes.split_at(1024 * n).1.split_at(1024).0).chaining_value();
+        n += 1;
+    }
+    if 1024 * n < bytes.len() {
+        cvs[n] = chunk(mode, first + n as u64, bytes.split_at(1024 * n).1).chaining_value();
+        n += 1;
+    }
+    n
+}
+
+/// Replaces `n` chaining values by those of their parents. The last one stays as it is, if it has no other beside it.
+#[inline(always)]
+fn pair_up(mode: &Mode, cvs: &mut [[u32; 8]; 128], n: usize) -> usize
+    requires { n ≤ 128 }
+    ensures count { result ≡ (n + 1) / 2 }
+    ensures pairs {
+        (i : ℕ)
+        → i < n / 2
+        → get_or cvs.new i []
+          ≡ specs.chaining_value
+              (specs.parent mode.now (get_or cvs.old (2 * i) []) (get_or cvs.old (2 * i + 1) []))
+    }
+    ensures odd { n % 2 ≡ 1 → get_or cvs.new (n / 2) [] ≡ get_or cvs.old (2 * (n / 2)) [] }
+{
+    let pairs = n / 2;
+    let mut i = 0;
+    'eights: while pairs - i > 2 {
+        let count = if pairs - i < 8 { pairs - i } else { 8 };
+        lanes::parents(mode, cvs, i, count);
+        i += count;
+    }
+    'ones: while i < pairs {
+        cvs[i] = parent(mode, &cvs[2 * i], &cvs[2 * i + 1]).chaining_value();
+        i += 1;
+    }
+    if 2 * pairs < n {
+        cvs[pairs] = cvs[2 * pairs];
+        return pairs + 1;
+    }
+    pairs
+}
+
+/// The chaining values of the two nodes below the top one. The bytes are 2 to 128 chunks.
+pub(crate) fn halves(mode: &Mode, first: u64, bytes: &[u8]) -> ([u32; 8], [u32; 8])
+    requires some { 1024 < length bytes.now }
+    requires few { length bytes.now ≤ 131072 }
+    requires number { first + 256 ≤ 2 ^ 64 }
+    ensures { specs.Halves mode.now first bytes.now result.0 result.1 }
+{
+    let mut cvs = [[0; 8]; 128];
+    let mut n = leaves(mode, first, bytes, &mut cvs);
+    while n > 2 {
+        n = pair_up(mode, &mut cvs, n);
+    }
+    (cvs[0], cvs[1])
+}

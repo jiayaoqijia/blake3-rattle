@@ -1,0 +1,185 @@
+// Copyright 2026 The chacha20-rattle Authors
+// Copyright 2026 The blake3-rattle Authors
+// SPDX-License-Identifier: GPL-3.0-only
+
+//! The rounds on one state, row by row.
+
+use std::marker::Model;
+use std::simd::u32x4;
+
+/// The 16 words of a block
+#[derive(Clone, Copy)]
+pub(crate) struct Words {
+    pub w0: u32,
+    pub w1: u32,
+    pub w2: u32,
+    pub w3: u32,
+    pub w4: u32,
+    pub w5: u32,
+    pub w6: u32,
+    pub w7: u32,
+    pub w8: u32,
+    pub w9: u32,
+    pub w10: u32,
+    pub w11: u32,
+    pub w12: u32,
+    pub w13: u32,
+    pub w14: u32,
+    pub w15: u32,
+}
+
+impl Model for Words {
+    ghost Value = { specs.Words };
+    ghost Words = {
+        λ w0 w1 w2 w3 w4 w5 w6 w7 w8 w9 w10 w11 w12 w13 w14 w15. record {
+            w0 = w0; w1 = w1; w2 = w2; w3 = w3; w4 = w4; w5 = w5; w6 = w6; w7 = w7;
+            w8 = w8; w9 = w9; w10 = w10; w11 = w11; w12 = w12; w13 = w13; w14 = w14; w15 = w15;
+        }
+    };
+}
+
+/// A state. Each vector has a row of it.
+#[derive(Clone, Copy)]
+pub(crate) struct Rows {
+    pub a: u32x4,
+    pub b: u32x4,
+    pub c: u32x4,
+    pub d: u32x4,
+}
+
+impl Model for Rows {
+    ghost Value = { specs.Rows };
+    ghost Rows = { λ a b c d. record { a = a; b = b; c = c; d = d } };
+}
+
+#[inline(always)]
+fn plus(a: u32x4, b: u32x4) -> u32x4
+    ensures { (k : ℕ) → specs.lane_of result k ≡ specs.add (specs.lane_of a k) (specs.lane_of b k) }
+{
+    a + b
+}
+
+// `|` lets the compiler take one instruction for whole bytes. Otherwise `+` is faster.
+
+#[inline(always)]
+fn xor_turn16(a: u32x4, b: u32x4) -> u32x4
+    ensures {
+        (k : ℕ) → specs.lane_of result k ≡ specs.rotate_right 16 (bit_xor (specs.lane_of a k) (specs.lane_of b k))
+    }
+{
+    let x = a ^ b;
+    (x << u32x4::splat(16)) | (x >> u32x4::splat(16))
+}
+
+#[inline(always)]
+fn xor_turn12(a: u32x4, b: u32x4) -> u32x4
+    ensures {
+        (k : ℕ) → specs.lane_of result k ≡ specs.rotate_right 12 (bit_xor (specs.lane_of a k) (specs.lane_of b k))
+    }
+{
+    let x = a ^ b;
+    (x << u32x4::splat(20)) + (x >> u32x4::splat(12))
+}
+
+#[inline(always)]
+fn xor_turn8(a: u32x4, b: u32x4) -> u32x4
+    ensures {
+        (k : ℕ) → specs.lane_of result k ≡ specs.rotate_right 8 (bit_xor (specs.lane_of a k) (specs.lane_of b k))
+    }
+{
+    let x = a ^ b;
+    (x << u32x4::splat(24)) | (x >> u32x4::splat(8))
+}
+
+#[inline(always)]
+fn xor_turn7(a: u32x4, b: u32x4) -> u32x4
+    ensures {
+        (k : ℕ) → specs.lane_of result k ≡ specs.rotate_right 7 (bit_xor (specs.lane_of a k) (specs.lane_of b k))
+    }
+{
+    let x = a ^ b;
+    (x << u32x4::splat(25)) + (x >> u32x4::splat(7))
+}
+
+#[inline(always)]
+fn mix(a: u32x4, b: u32x4, c: u32x4, d: u32x4, x: u32x4, y: u32x4) -> (u32x4, u32x4, u32x4, u32x4)
+    ensures {
+        (k : ℕ)
+        → (specs.lane_of result.0 k, specs.lane_of result.1 k, specs.lane_of result.2 k, specs.lane_of result.3 k)
+          ≡ specs.g (specs.lane_of a k) (specs.lane_of b k) (specs.lane_of c k) (specs.lane_of d k)
+              (specs.lane_of x k) (specs.lane_of y k)
+    }
+{
+    let a1 = plus(plus(a, x), b);
+    let d1 = xor_turn16(d, a1);
+    let c1 = plus(c, d1);
+    let b1 = xor_turn12(b, c1);
+    let a2 = plus(plus(a1, y), b1);
+    let d2 = xor_turn8(d1, a2);
+    let c2 = plus(c1, d2);
+    let b2 = xor_turn7(b1, c2);
+    (a2, b2, c2, d2)
+}
+
+/// Four times G on the columns. Then the rows are turned, so that the diagonals are columns, and turned back.
+#[inline(always)]
+fn round(s: Rows, m: &Words) -> Rows
+    ensures { specs.state_of result ≡ specs.round (specs.state_of s) m.now }
+{
+    let x = u32x4::from_array([m.w0, m.w2, m.w4, m.w6]);
+    let y = u32x4::from_array([m.w1, m.w3, m.w5, m.w7]);
+    let (a1, b1, c1, d1) = mix(s.a, s.b, s.c, s.d, x, y);
+    let b2 = b1.swizzle([1, 2, 3, 0]);
+    let c2 = c1.swizzle([2, 3, 0, 1]);
+    let d2 = d1.swizzle([3, 0, 1, 2]);
+    let z = u32x4::from_array([m.w8, m.w10, m.w12, m.w14]);
+    let w = u32x4::from_array([m.w9, m.w11, m.w13, m.w15]);
+    let (a3, b3, c3, d3) = mix(a1, b2, c2, d2, z, w);
+    let b4 = b3.swizzle([3, 0, 1, 2]);
+    let c4 = c3.swizzle([2, 3, 0, 1]);
+    let d4 = d3.swizzle([1, 2, 3, 0]);
+    Rows { a: a3, b: b4, c: c4, d: d4 }
+}
+
+#[inline(always)]
+fn permuted(m: &Words) -> Words
+    ensures { result ≡ specs.permute m.now }
+{
+    Words {
+        w0: m.w2,
+        w1: m.w6,
+        w2: m.w3,
+        w3: m.w10,
+        w4: m.w7,
+        w5: m.w0,
+        w6: m.w4,
+        w7: m.w13,
+        w8: m.w1,
+        w9: m.w11,
+        w10: m.w12,
+        w11: m.w5,
+        w12: m.w9,
+        w13: m.w14,
+        w14: m.w15,
+        w15: m.w8,
+    }
+}
+
+#[inline(always)]
+pub(crate) fn rounds(s: Rows, m1: &Words) -> Rows
+    ensures { specs.state_of result ≡ specs.rounds 7 (specs.state_of s) m1.now }
+{
+    let m2 = permuted(m1);
+    let m3 = permuted(&m2);
+    let m4 = permuted(&m3);
+    let m5 = permuted(&m4);
+    let m6 = permuted(&m5);
+    let m7 = permuted(&m6);
+    let s1 = round(s, m1);
+    let s2 = round(s1, &m2);
+    let s3 = round(s2, &m3);
+    let s4 = round(s3, &m4);
+    let s5 = round(s4, &m5);
+    let s6 = round(s5, &m6);
+    round(s6, &m7)
+}

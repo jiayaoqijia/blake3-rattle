@@ -1,0 +1,49 @@
+-- Copyright 2026 The hex-rattle Authors
+-- Copyright 2026 The blake3-rattle Authors
+-- SPDX-License-Identifier: GPL-3.0-only
+
+-- A digest as text, and text as a digest. The digits are as in hex-rattle.
+
+from Prim.Native.Nat use ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌
+from Rattle.blake3.types use hash-HexError, InvalidByte, InvalidLen
+from Rattle.core.specs.Traits.Cmp use is_eq, list_eq, nat_cmp
+from RattleGenerated.Prelude use Err, Ok, Result
+from native.Bool use eqb, leb, ltb
+from native.List use length
+from std.Bool use Bool, cond, true, ◌&&◌
+from std.List use List, [], ◌∷◌
+
+-- 0 to 9 are `0` to `9`, and 10 to 15 are `a` to `f`.
+unfoldable pub digit : ℕ → ℕ
+digit v = cond (ltb v 10) (48 + v) (87 + v)
+
+-- Each byte becomes two digits, and the one for its high half comes first.
+abbrev pub to_hex : List ℕ → List ℕ
+to_hex [] = []
+to_hex (byte ∷ rest) = digit (byte / 16) ∷ digit (byte % 16) ∷ to_hex rest
+
+-- What a digit stands for, in either case. It is 16 for every other character.
+unfoldable pub value : ℕ → ℕ
+value c =
+    cond (leb 48 c && leb c 57) (c - 48)
+      (cond (leb 97 c && leb c 102) (c - 87)
+        (cond (leb 65 c && leb c 70) (c - 55) 16))
+
+abbrev pub are_digits : List ℕ → Bool
+are_digits [] = true
+are_digits (c ∷ rest) = ltb (value c) 16 && are_digits rest
+
+abbrev pub bytes : List ℕ → List ℕ
+bytes (high ∷ low ∷ rest) = (value high * 16 + value low) ∷ bytes rest
+bytes _ = []
+
+-- The length is looked at first.
+abbrev pub from_hex : (text : List ℕ) → Result (List ℕ) hash-HexError
+from_hex text =
+    cond (eqb (length text) 64)
+      (cond (are_digits text) (Ok (bytes text)) (Err InvalidByte))
+      (Err (InvalidLen (length text)))
+
+-- Two digests are equal if their bytes are.
+abbrev pub equal : List ℕ → List ℕ → Bool
+equal = list_eq λ x y. is_eq (nat_cmp x y)

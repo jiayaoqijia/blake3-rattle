@@ -1,0 +1,151 @@
+-- Copyright 2026 The blake3-rattle Authors
+-- SPDX-License-Identifier: GPL-3.0-only
+
+-- The stack of chaining values stands for the tree.
+
+from Prim.Native.Nat use suc, zero, ℕ, ◌*◌, ◌+◌, ◌-◌, ◌<◌, ◌^◌, ◌≤◌
+from Rattle.blake3.crate.proofs.Tree use some_span, span-suc, split
+from Rattle.blake3.specs.Blake3 use Mode, chaining_value, node, parent, span
+from Rattle.blake3.specs.Incremental use Entry, Loose, Stands, Strict, weight
+from native.List use
+    drop, drop-append_of_le, drop-drop, drop-take, length, length-append, length-drop, length-take, take,
+    take-append_of_le, take-take, take_of_length-le
+from native.Nat use min-eq_left, pow-le-pow_right
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Logic use inl, inr, ◌⊎◌
+from std.Path use ap, sym, ◌∙◌, ◌≡◌
+
+-- ---- Heights
+
+-- A lower bound for the heights may be lower.
+pub lower : (least less : ℕ) (stack : List Entry) → less ≤ least → Strict least stack → Strict less stack
+lower least less [] below strict = strict
+lower least less (entry ∷ rest) below (first, others) = (omega, others)
+
+pub strict-loose : (least : ℕ) (stack : List Entry) → Strict least stack → Loose stack
+strict-loose least [] strict = strict
+strict-loose least (entry ∷ rest) (first, others) = lower (suc entry.0) entry.0 rest omega others
+
+-- A power of 2 grows with its exponent, so a small one has a small exponent.
+pub low_height : (height limit : ℕ) → 2 ^ height < 2 ^ limit → height < limit
+low_height height limit small =
+    let cases : (height < limit) ⊎ (limit ≤ height) = omega in
+    elim cases [
+      | inl below ↦ below
+      | inr above ↦
+        let more : 2 ^ limit ≤ 2 ^ height = pow-le-pow_right omega above in
+        absurd (omega only (more, small))
+    ]
+
+few_by : (low high count all : ℕ)
+    → low ≤ high
+    → 0 < count
+    → 2 * high * count ≤ all + 2 * high
+    → low * (2 * count) ≤ all + high + low
+few_by low high zero all below some step = absurd omega
+few_by low high (suc n) all below some step =
+    let (more, is) : (more : ℕ) × (high ≡ low + more) = (high - low, omega) in
+    let step : 2 * (low + more) * suc n ≤ all + 2 * (low + more) = rw (sym is) step in
+    rw is omega
+
+-- Heights that grow make a stack of few entries.
+pub few_entries : (least : ℕ) (stack : List Entry)
+    → Strict least stack
+    → 2 ^ least * 2 ^ length stack ≤ weight stack + 2 ^ least
+few_entries least [] strict = omega
+few_entries least (entry ∷ rest) (first, others) =
+    let step : 2 ^ suc entry.0 * 2 ^ length rest ≤ weight rest + 2 ^ suc entry.0 =
+      few_entries (suc entry.0) rest others in
+    let floor : 2 ^ least ≤ 2 ^ entry.0 = pow-le-pow_right omega first in
+    let some : 0 < 2 ^ length rest = pow-le-pow_right {n = 2} omega {i = 0} {j = length rest} omega in
+    let both : 2 * 2 ^ entry.0 * 2 ^ length rest ≤ weight rest + 2 * 2 ^ entry.0 = omega step in
+    omega (few_by (2 ^ least) (2 ^ entry.0) (2 ^ length rest) (weight rest) floor some both)
+
+-- ---- More of the message
+
+pub stands_more : (mode : Mode) (message more : List ℕ) (stack : List Entry)
+    → 1024 * weight stack ≤ length message
+    → Stands mode message stack
+    → Stands mode (message ++ more) stack
+stands_more mode message more [] fits stands = stands
+stands_more mode message more (entry ∷ rest) fits (is, others) =
+    let before = 1024 * weight rest in
+    let inside : before ≤ length message = omega in
+    let long : span entry.0 ≤ length (drop before message) = omega (length-drop before message, fits) in
+    (is
+     ∙ ap (λ part. chaining_value (node mode (weight rest) part))
+         (sym (take-append_of_le (span entry.0) (drop before message) more long)
+           ∙ ap (take (span entry.0)) (sym (drop-append_of_le before message more inside))),
+     stands_more mode message more rest omega others)
+
+-- ---- The topmost two become one
+
+pub joined : (mode : Mode) (message : List ℕ) (height : ℕ) (left right : List ℕ) (rest : List Entry)
+    → 1024 * (weight rest + 2 ^ height + 2 ^ height) ≤ length message
+    → length message < 2 ^ 64
+    → Stands mode message ((height, right) ∷ (height, left) ∷ rest)
+    → Stands mode message ((suc height, chaining_value (parent mode left right)) ∷ rest)
+joined mode message height left right rest fits few (is_right, (is_left, others)) = 
+    let before = 1024 * weight rest in
+    let it = take (span (suc height)) (drop before message) in
+    let below : height < 54 = low_height height 54 omega in
+    let long : length it ≡ span (suc height) =
+      omega (length-take (span (suc height)) (drop before message), length-drop before message, fits) in
+    let left_part : take (span height) it ≡ take (span height) (drop before message) =
+      take-take (span height) (span (suc height)) (drop before message)
+      ∙ ap (λ n. take n (drop before message)) (min-eq_left omega) in
+    let right_part : drop (span height) it
+        ≡ take (span height) (drop (1024 * (weight rest + 2 ^ height)) message) =
+      let size : span (suc height) - span height ≡ span height = omega in
+      let place : before + span height ≡ 1024 * (weight rest + 2 ^ height) = omega in
+      drop-take (span height) (span (suc height)) (drop before message)
+      ∙ λ i. take (size i) ((drop-drop (span height) before message ∙ ap (λ n. drop n message) place) i) in
+    (sym
+      (ap chaining_value
+        (split mode height (weight rest) it below (omega (long, some_span height)) (omega long)
+          ∙ λ i. parent mode
+              ((ap (λ part. chaining_value (node mode (weight rest) part)) left_part ∙ sym is_left) i)
+              ((ap (λ part. chaining_value (node mode (weight rest + 2 ^ height) part)) right_part ∙ sym is_right)
+                i))),
+     others)
+
+-- ---- The root, from the top of the stack down
+
+-- Each entry has as many bytes as all that follows it, or more. `tail` are the bytes after the stack.
+abbrev pub Big : (tail : ℕ) (stack : List Entry) → Type 0
+Big tail [] = Unit {0}
+Big tail (entry ∷ rest) = (tail ≤ span entry.0) × Big (tail + span entry.0) rest
+
+grows : (n m : ℕ) → n ≤ m → span n ≤ span m
+grows n m below = omega (pow-le-pow_right {n = 2} omega below)
+
+pub strict-big : (least tail : ℕ) (stack : List Entry) → tail ≤ span least → Strict least stack → Big tail stack
+strict-big least tail [] small strict = strict
+strict-big least tail (entry ∷ rest) small (first, others) =
+    let fits : tail ≤ span entry.0 = omega (small, grows least entry.0 first) in
+    (fits, strict-big (suc entry.0) (tail + span entry.0) rest (omega (fits, span-suc entry.0)) others)
+
+pub loose-big : (entry : Entry) (rest : List Entry) → Loose (entry ∷ rest) → Big (span entry.0) rest
+loose-big entry rest loose = strict-big entry.0 (span entry.0) rest omega loose
+
+-- One step down: the node above an entry and all that follows it
+pub folded : (mode : Mode) (message : List ℕ) (entry : Entry) (rest : List Entry) (cv : List ℕ)
+    → 1024 * weight (entry ∷ rest) < length message
+    → length message < 2 ^ 64
+    → length message ≤ 1024 * weight (entry ∷ rest) + span entry.0
+    → Stands mode message (entry ∷ rest)
+    → cv ≡ chaining_value
+        (node mode (weight (entry ∷ rest)) (drop (1024 * weight (entry ∷ rest)) message))
+    → parent mode entry.1 cv ≡ node mode (weight rest) (drop (1024 * weight rest) message)
+folded mode message entry rest cv more few small (is, others) is_cv =
+    let before = 1024 * weight rest in
+    let it = drop before message in
+    let here : before + span entry.0 ≡ 1024 * (weight rest + 2 ^ entry.0) = omega in
+    let below : entry.0 < 54 = low_height entry.0 54 omega in
+    let long : length it ≡ length message - before = length-drop before message in
+    let part : drop (span entry.0) it ≡ drop (1024 * weight (entry ∷ rest)) message =
+      drop-drop (span entry.0) before message ∙ ap (λ n. drop n message) here in
+    sym
+      (split mode entry.0 (weight rest) it below (omega (long, more)) (omega (long, small))
+        ∙ λ i. parent mode (sym is i)
+            ((ap (λ part. chaining_value (node mode (weight rest + 2 ^ entry.0) part)) part ∙ sym is_cv) i))

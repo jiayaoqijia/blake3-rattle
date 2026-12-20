@@ -1,0 +1,255 @@
+// Copyright 2026 The blake3-rattle Authors
+// SPDX-License-Identifier: GPL-3.0-only
+
+//! The compression function, and what it takes.
+
+use crate::one::{Rows, Words, rounds};
+use core::slice::{chunk_at_mut, copy_chunk_at};
+use std::marker::Model;
+use std::simd::{ToBytes, u8x32, u32x4, u32x8};
+
+pub(crate) const START: u32 = 1;
+pub(crate) const END: u32 = 2;
+pub(crate) const PARENT: u32 = 4;
+pub(crate) const ROOT: u32 = 8;
+pub(crate) const KEYED: u32 = 16;
+pub(crate) const CONTEXT: u32 = 32;
+pub(crate) const MATERIAL: u32 = 64;
+
+pub(crate) const IV: [u32; 8] = [
+    0x6a09e667, 0xbb67ae85, 0x3c6ef372, 0xa54ff53a, 0x510e527f, 0x9b05688c, 0x1f83d9ab, 0x5be0cd19,
+];
+
+/// The key words and the flag of one of the three modes
+#[derive(Clone, Copy)]
+pub(crate) struct Mode {
+    pub key: [u32; 8],
+    pub flags: u32,
+}
+
+impl Model for Mode {
+    ghost Value = { specs.Mode };
+    ghost Mode = { λ key flags. record { key = key; flags = flags } };
+}
+
+/// A block as two rows, which are fast to copy
+#[derive(Clone, Copy)]
+pub(crate) struct Block {
+    pub low: [u32; 8],
+    pub high: [u32; 8],
+}
+
+impl Model for Block {
+    ghost Value = { specs.Words };
+    ghost Block = { λ low high. specs.both low high };
+}
+
+impl Block {
+    /// The block of 64 bytes from `at` on.
+    #[inline(always)]
+    pub(crate) fn read(bytes: &[u8], at: usize) -> Block
+        requires { at + 64 ≤ length bytes.now }
+        ensures { result ≡ specs.block at bytes.now }
+    {
+        Block { low: row(bytes, at).to_array(), high: row(bytes, at + 32).to_array() }
+    }
+
+    #[inline(always)]
+    pub(crate) fn words(&self) -> Words
+        ensures { result ≡ self.now }
+    {
+        Words {
+            w0: self.low[0],
+            w1: self.low[1],
+            w2: self.low[2],
+            w3: self.low[3],
+            w4: self.low[4],
+            w5: self.low[5],
+            w6: self.low[6],
+            w7: self.low[7],
+            w8: self.high[0],
+            w9: self.high[1],
+            w10: self.high[2],
+            w11: self.high[3],
+            w12: self.high[4],
+            w13: self.high[5],
+            w14: self.high[6],
+            w15: self.high[7],
+        }
+    }
+}
+
+/// What the compression function takes
+#[derive(Clone, Copy)]
+pub(crate) struct Node {
+    pub h: [u32; 8],
+    pub m: Block,
+    pub t: u64,
+    pub b: u32,
+    pub d: u32,
+}
+
+impl Model for Node {
+    ghost Value = { specs.Node };
+    ghost Node = { λ h m t b d. record { h = h; m = m; t = t; b = b; d = d } };
+}
+
+#[inline(always)]
+fn word(bytes: &[u8], at: usize) -> u32
+    requires { at + 4 ≤ length bytes.now }
+    ensures { result ≡ specs.word at bytes.now }
+{
+    u32::from_le_bytes(copy_chunk_at::<u8, 4>(bytes, at))
+}
+
+/// The words of a key.
+#[inline(always)]
+pub(crate) fn key_words(key: &[u8; 32]) -> [u32; 8]
+    ensures { result ≡ specs.eight_words key.now }
+{
+    [
+        word(key, 0),
+        word(key, 4),
+        word(key, 8),
+        word(key, 12),
+        word(key, 16),
+        word(key, 20),
+        word(key, 24),
+        word(key, 28),
+    ]
+}
+
+/// The block of 64 bytes from `at` on.
+#[inline(always)]
+pub(crate) fn block(bytes: &[u8], at: usize) -> Words
+    requires { at + 64 ≤ length bytes.now }
+    ensures { result ≡ specs.block at bytes.now }
+{
+    Words {
+        w0: word(bytes, at),
+        w1: word(bytes, at + 4),
+        w2: word(bytes, at + 8),
+        w3: word(bytes, at + 12),
+        w4: word(bytes, at + 16),
+        w5: word(bytes, at + 20),
+        w6: word(bytes, at + 24),
+        w7: word(bytes, at + 28),
+        w8: word(bytes, at + 32),
+        w9: word(bytes, at + 36),
+        w10: word(bytes, at + 40),
+        w11: word(bytes, at + 44),
+        w12: word(bytes, at + 48),
+        w13: word(bytes, at + 52),
+        w14: word(bytes, at + 56),
+        w15: word(bytes, at + 60),
+    }
+}
+
+/// The 8 words of the 32 bytes from `at` on.
+#[inline(always)]
+pub(crate) fn row(bytes: &[u8], at: usize) -> u32x8
+    requires { at + 32 ≤ length bytes.now }
+    ensures { result ≡ specs.row_at at bytes.now }
+{
+    u32x8::from_le_bytes(u8x32::from_array(copy_chunk_at::<u8, 32>(bytes, at)))
+}
+
+/// A chaining value in two rows
+pub(crate) type Pair = (u32x4, u32x4);
+
+#[inline(always)]
+pub(crate) fn pair(h: &[u32; 8]) -> Pair
+    ensures { result.0 ++ result.1 ≡ h.now }
+{
+    (u32x4::from_array(copy_chunk_at::<u32, 4>(h, 0)), u32x4::from_array(copy_chunk_at::<u32, 4>(h, 4)))
+}
+
+#[inline(always)]
+pub(crate) fn joined(p: Pair) -> [u32; 8]
+    ensures { result ≡ p.0 ++ p.1 }
+{
+    let both = p.0.shuffle(p.1, [0, 1, 2, 3, 4, 5, 6, 7]);
+    both.to_array()
+}
+
+/// The state after the rounds
+#[inline(always)]
+fn stirred(h: Pair, m: &Words, t: u64, b: u32, d: u32) -> Rows
+    ensures {
+        specs.state_of result
+        ≡ specs.rounds 7 (specs.start (record { h = h.0 ++ h.1; m = m.now; t = t; b = b; d = d })) m.now
+    }
+{
+    let c = u32x4::from_array([0x6a09e667, 0xbb67ae85, 0x3c6ef372, 0xa54ff53a]);
+    let d = u32x4::from_array([(t % 4294967296) as u32, (t >> 32) as u32, b, d]);
+    rounds(Rows { a: h.0, b: h.1, c, d }, m)
+}
+
+/// The chaining value of a node
+#[inline(always)]
+pub(crate) fn chained(h: Pair, m: &Words, t: u64, b: u32, d: u32) -> Pair
+    ensures {
+        result.0 ++ result.1 ≡ specs.chaining_value (record { h = h.0 ++ h.1; m = m.now; t = t; b = b; d = d })
+    }
+{
+    let v = stirred(h, m, t, b, d);
+    (v.a ^ v.c, v.b ^ v.d)
+}
+
+#[inline(never)]
+fn chained_alone(h: &[u32; 8], m: &Block, t: u64, b: u32, d: u32) -> [u32; 8]
+    ensures { result ≡ specs.chaining_value (record { h = h.now; m = m.now; t = t; b = b; d = d }) }
+{
+    joined(chained(pair(h), &m.words(), t, b, d))
+}
+
+/// Writes the bytes of 4 words, the lowest byte of each first, to `out` from `at` on.
+#[inline(always)]
+fn put_row(out: &mut [u8; 64], at: usize, row: u32x4)
+    requires { at + 16 ≤ 64 }
+    ensures { out.new ≡ specs.paste at out.old (specs.row_bytes row) }
+{
+    *chunk_at_mut::<u8, 16>(out, at) = row.to_le_bytes().to_array();
+}
+
+impl Node {
+    #[inline]
+    pub(crate) fn chaining_value(&self) -> [u32; 8]
+        ensures { result ≡ specs.chaining_value self.now }
+    {
+        chained_alone(&self.h, &self.m, self.t, self.b, self.d)
+    }
+
+    /// The block `number` of the output, if this is the root.
+    #[inline(never)]
+    pub(crate) fn output_block(&self, number: u64) -> [u8; 64]
+        ensures { result ≡ specs.output_block self.now number }
+    {
+        let h = pair(&self.h);
+        let v = stirred(h, &self.m.words(), number, self.b, self.d | ROOT);
+        let mut bytes = [0; 64];
+        put_row(&mut bytes, 0, v.a ^ v.c);
+        put_row(&mut bytes, 16, v.b ^ v.d);
+        put_row(&mut bytes, 32, v.c ^ h.0);
+        put_row(&mut bytes, 48, v.d ^ h.1);
+        bytes
+    }
+
+    /// The first 32 bytes of the output, if this is the root.
+    #[inline]
+    pub(crate) fn digest(&self) -> [u8; 32]
+        ensures { result ≡ specs.output self.now 0 32 }
+    {
+        let words = chained_alone(&self.h, &self.m, 0, self.b, self.d | ROOT);
+        u32x8::from_array(words).to_le_bytes().to_array()
+    }
+}
+
+/// The node above two others.
+#[inline]
+pub(crate) fn parent(mode: &Mode, l: &[u32; 8], r: &[u32; 8]) -> Node
+    ensures { result ≡ specs.parent mode.now l.now r.now }
+{
+    let m = Block { low: *l, high: *r };
+    Node { h: mode.key, m, t: 0, b: 64, d: mode.flags | PARENT }
+}

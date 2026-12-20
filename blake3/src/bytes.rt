@@ -1,0 +1,14 @@
+// Copyright 2026 The md-5-rattle Authors
+// Copyright 2026 The blake3-rattle Authors
+// SPDX-License-Identifier: GPL-3.0-only
+
+//! Copying into a part of a buffer.
+
+/// Writes `source` into `target` from `at` on.
+#[inline(always)]
+pub(crate) fn put(target: &mut [u8], at: usize, source: &[u8])
+    requires { at + length source.now ≤ length target.old }
+    ensures { target.new ≡ specs.paste at target.old source.now }
+{
+    target.split_at_mut(at).1.split_at_mut(source.len()).0.copy_from_slice(source);
+}

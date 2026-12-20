@@ -1,0 +1,55 @@
+// Copyright 2026 The blake3-rattle Authors
+// SPDX-License-Identifier: GPL-3.0-only
+
+//! Checksums and keys with BLAKE3, and proofs of what they are.
+
+#![targets("x86_64-linux")]
+
+use blake3::{Hash, Hasher, hash};
+
+ghost { from Rattle.blake3.specs use deriving_key, from_hex, hash, output, root };
+
+/// The digest of a file that arrives in two pieces.
+#[total]
+pub fn checksum(first: &[u8], second: &[u8]) -> Hash
+    ensures { result ≡ hash (first.now ++ second.now) }
+{
+    let mut hasher = Hasher::new();
+    hasher.update(first).update(second);
+    hasher.finalize()
+}
+
+/// Whether `text` is the digest of `message`, in digits of either case. This isn't for secrets, since the time of a
+/// comparison may depend on what it compares.
+#[total]
+pub fn fits(message: &[u8], text: &str) -> bool
+    ensures { result ≡ true ↔ from_hex text.now ≡ Ok (hash message.now) }
+{
+    match Hash::from_hex(text) {
+        Ok(wanted) => wanted == hash(message),
+        Err(_) => false,
+    }
+}
+
+/// Two keys of 32 bytes from one secret, which are the first 64 bytes of the output for it.
+#[total]
+pub fn two_keys(context: &str, secret: &[u8]) -> [u8; 64]
+    ensures { result ≡ output (root (deriving_key context.now) secret.now) 0 64 }
+{
+    let mut keys = [0; 64];
+    let mut hasher = Hasher::new_derive_key(context);
+    hasher.update(secret);
+    hasher.finalize_xof().fill(&mut keys);
+    keys
+}
+
+#[unconfined]
+fn main() {
+    let digest = checksum(b"fo", b"o");
+    println!("foo: {}", digest);
+    assert!(fits(b"foo", digest.to_hex().as_str()) && !fits(b"food", digest.to_hex().as_str()));
+    // The context belongs into the code. It says which program the keys are for, and what for.
+    let keys = two_keys("blake3-rattle 2026-12-20 10:00:00 example, two keys", b"a secret of high entropy");
+    let (first, second) = keys.split_at(32);
+    println!("the keys differ: {}", first != second);
+}

@@ -1,0 +1,246 @@
+-- Copyright 2026 The hex-rattle Authors
+-- Copyright 2026 The blake3-rattle Authors
+-- SPDX-License-Identifier: GPL-3.0-only
+
+-- A digest and its 64 digits. The steps are as in hex-rattle.
+
+from Prim.Native.Nat use bit_and, bit_or, suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌/◌, ◌<◌, ◌^◌, ◌≤◌
+from Rattle.blake3.specs.Hex use are_digits, bytes, digit, from_hex, to_hex, value
+from Rattle.blake3.specs.Lemmas use AreBytes
+from Rattle.blake3.types use InvalidByte, InvalidLen
+from Rattle.core.specs.Lemmas.Text.Characters use utf8_of_ascii
+from Rattle.core.specs.Text.Str use IsAscii
+from Rattle.core.specs.Text.Utf8 use IsUtf8
+from RattleGenerated.Prelude use Err, Ok
+from native.Bits use bit_and-two-pow-sub-one, mul-two-pow-bit_or
+from native.Bool use eqb, ltb
+from native.List use get_elem?, get_or, get_or-set-ne, get_or-set_same, length, length-set, set
+from std.Bool use Bool, cond, false, true, ◌&&◌
+from std.List use List, [], ◌∷◌
+from std.Logic use inl, inr, ◌⊎◌
+from std.Option use some
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+-- ---- The table of digits
+
+abbrev table : List ℕ
+table = [ 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 97, 98, 99, 100, 101, 102 ]
+
+abbrev matches : (v : ℕ) → List ℕ → Bool
+matches _ [] = true
+matches v (c ∷ rest) = eqb c (digit v) && matches (suc v) rest
+
+found : (from at : ℕ) (list : List ℕ) (c : ℕ)
+    → matches from list ≡ true
+    → get_elem? list at ≡ some c
+    → c ≡ digit (from + at)
+found _ _ [] _ _ e = absurd (cc only e)
+found from zero (c' ∷ rest) c fine e =
+    let same : from + zero ≡ from = omega in
+    rw same (grind_qf only (fine, e))
+found from (suc at) (c' ∷ rest) c fine e =
+    let next : from + suc at ≡ suc from + at = omega in
+    rw next (found (suc from) at rest c (grind_qf only fine) e)
+
+all_match : matches 0 table ≡ true
+unfolding digit
+all_match = refl
+
+pub high_digit : (byte c : ℕ) → get_elem? table (byte / 2 ^ 4) ≡ some c → c ≡ digit (byte / 16)
+high_digit byte c at = found 0 (byte / 2 ^ 4) table c all_match at ∙ ap digit omega
+
+pub low_digit : (byte c : ℕ) → get_elem? table (bit_and byte 15) ≡ some c → c ≡ digit (byte % 16)
+low_digit byte c at =
+    found 0 (bit_and byte 15) table c all_match at
+    ∙ ap (λ n. digit (0 + n)) (bit_and-two-pow-sub-one 4 byte)
+    ∙ ap digit omega
+
+-- ---- Writing
+
+-- The digits of the first `i` bytes are in their places.
+abbrev pub Written : (i : ℕ) (text list : List ℕ) → Type 0
+Written i text list =
+    (j : ℕ)
+    → j < i
+    → (get_or text (2 * j) 0 ≡ digit (get_or list j 0 / 16)) ×
+      (get_or text (2 * j + 1) 0 ≡ digit (get_or list j 0 % 16))
+
+pub write_two : (i next : ℕ) (text list : List ℕ) (a b byte : ℕ)
+    → 2 * i + 1 < length text
+    → next ≡ suc i
+    → get_or list i 0 ≡ byte
+    → a ≡ digit (byte / 16)
+    → b ≡ digit (byte % 16)
+    → Written i text list
+    → Written next (set (set text (2 * i) a) (2 * i + 1) b) list
+write_two i next text list a b byte room is_next is_byte is_a is_b so_far j below =
+    let once : List ℕ = set text (2 * i) a in
+    let long : length once ≡ length text = length-set text (2 * i) a in
+    let cases : (j < i) ⊎ (j ≡ i) = omega in
+    elim cases [
+      | inl before ↦
+        (get_or-set-ne once (2 * i + 1) (2 * j) b 0 (λ same. absurd (omega (same, before)))
+          ∙ get_or-set-ne text (2 * i) (2 * j) a 0 (λ same. absurd (omega (same, before))) ∙ (so_far j before).0,
+        get_or-set-ne once (2 * i + 1) (2 * j + 1) b 0 (λ same. absurd (omega (same, before)))
+          ∙ get_or-set-ne text (2 * i) (2 * j + 1) a 0 (λ same. absurd (omega (same, before))) ∙ (so_far j before).1)
+      | inr here ↦
+        (ap (λ n. get_or (set once (2 * i + 1) b) (2 * n) 0) here
+          ∙ get_or-set-ne once (2 * i + 1) (2 * i) b 0 (λ same. absurd (omega only (same)))
+          ∙ get_or-set_same text (2 * i) a 0 (omega only (room)) ∙ is_a
+          ∙ ap (λ n. digit (n / 16)) (sym is_byte ∙ ap (λ n. get_or list n 0) (sym here)),
+        ap (λ n. get_or (set once (2 * i + 1) b) (2 * n + 1) 0) here
+          ∙ get_or-set_same once (2 * i + 1) b 0 (omega only (room, long)) ∙ is_b
+          ∙ ap (λ n. digit (n % 16)) (sym is_byte ∙ ap (λ n. get_or list n 0) (sym here)))
+    ]
+
+pub all_written : (text list : List ℕ)
+    → length text ≡ 2 * length list
+    → Written (length list) text list
+    → text ≡ to_hex list
+all_written [] [] size each = refl
+all_written (_ ∷ _) [] size each = absurd (omega only (size))
+all_written [] (_ ∷ _) size each = absurd (omega only (size))
+all_written (_ ∷ []) (_ ∷ _) size each = absurd (omega only (size))
+all_written (a ∷ b ∷ text) (byte ∷ list) size each =
+    let others : Written (length list) text list = λ j below.
+      let first : 2 * suc j ≡ suc (suc (2 * j)) = omega in
+      let second : 2 * suc j + 1 ≡ suc (suc (2 * j + 1)) = omega in
+      let here = each (suc j) omega in
+      (ap (λ n. get_or (a ∷ b ∷ text) n 0) (sym first) ∙ here.0,
+      ap (λ n. get_or (a ∷ b ∷ text) n 0) (sym second) ∙ here.1) in
+    λ i. (each 0 omega).0 i ∷ (each 0 omega).1 i ∷ all_written text list (omega only (size)) others i
+
+-- ---- The text is ASCII, so it is valid UTF-8
+
+digit_small : (v : ℕ) → v < 16 → digit v < 128
+unfolding digit
+digit_small v small = grind
+
+pub each_byte : (list : List ℕ) → ((i byte : ℕ) → get_elem? list i ≡ some byte → byte < 256) → AreBytes list
+each_byte [] _ = tt
+each_byte (x ∷ list) each = (each 0 x refl, each_byte list (λ i byte at. each (suc i) byte at))
+
+hex_ascii : (list : List ℕ) → AreBytes list → IsAscii (to_hex list)
+hex_ascii [] _ i byte below _ = absurd omega
+hex_ascii (x ∷ list) fine zero byte _ at =
+    let is : digit (x / 16) ≡ byte = cc only at in
+    subst (λ n. n < 128) is (digit_small (x / 16) (omega (fine.0)))
+hex_ascii (x ∷ list) fine (suc zero) byte _ at =
+    let is : digit (x % 16) ≡ byte = cc only at in
+    subst (λ n. n < 128) is (digit_small (x % 16) omega)
+hex_ascii (x ∷ list) fine (suc (suc i)) byte below at = hex_ascii list fine.1 i byte omega at
+
+pub hex_utf8 : (list text : List ℕ) → AreBytes list → text ≡ to_hex list → IsUtf8 text
+hex_utf8 list text fine is = subst IsUtf8 (sym is) (utf8_of_ascii (to_hex list) (hex_ascii list fine))
+
+-- ---- Reading
+
+-- The first `i` bytes are read.
+abbrev pub ReadSo : (i : ℕ) (text list : List ℕ) → Type 0
+ReadSo i text list =
+    (j : ℕ)
+    → j < i
+    → (value (get_or text (2 * j) 0) < 16)
+      × (value (get_or text (2 * j + 1) 0) < 16)
+      × (get_or list j 0 ≡ value (get_or text (2 * j) 0) * 16 + value (get_or text (2 * j + 1) 0))
+
+one_byte : (high low : ℕ) → high < 16 → low < 16 → bit_or (high * 2 ^ 4 % 2 ^ 8) low ≡ high * 16 + low
+one_byte high low small small_2 =
+    let fits : high * 2 ^ 4 % 2 ^ 8 ≡ high * 2 ^ 4 = omega in
+    ap (λ n. bit_or n low) fits ∙ mul-two-pow-bit_or 4 high low small_2
+
+pub read_two : (i next : ℕ) (text list : List ℕ) (c d high low : ℕ)
+    → i < length list
+    → next ≡ suc i
+    → get_or text (2 * i) 0 ≡ c
+    → get_or text (2 * i + 1) 0 ≡ d
+    → high ≡ value c
+    → low ≡ value d
+    → high ≤ 15
+    → low ≤ 15
+    → ReadSo i text list
+    → ReadSo next text (set list i (bit_or (high * 2 ^ 4 % 2 ^ 8) low))
+read_two i next text list c d high low room is_next is_c is_d is_high is_low small small_2 so_far j below =
+    let cases : (j < i) ⊎ (j ≡ i) = omega in
+    let first = ap value is_c ∙ sym is_high in
+    let second = ap value is_d ∙ sym is_low in
+    elim cases [
+      | inl before ↦
+        let it = so_far j before in
+        (it.0, it.1, get_or-set-ne list i j _ 0 (λ same. absurd (omega only (same, before))) ∙ it.2)
+      | inr here ↦
+        subst
+          (λ n.
+            (value (get_or text (2 * n) 0) < 16)
+            × (value (get_or text (2 * n + 1) 0) < 16)
+            × (get_or (set list i (bit_or (high * 2 ^ 4 % 2 ^ 8) low)) n 0
+              ≡ value (get_or text (2 * n) 0) * 16 + value (get_or text (2 * n + 1) 0)))
+          (sym here)
+          (omega only (first, small), omega only (second, small_2),
+          get_or-set_same list i _ 0 room ∙ one_byte high low omega omega
+            ∙ λ k. sym first k * 16 + sym second k)
+    ]
+
+later : (a b byte : ℕ) (text list : List ℕ)
+    → ReadSo (suc (length list)) (a ∷ b ∷ text) (byte ∷ list)
+    → ReadSo (length list) text list
+later a b byte text list each j below =
+    let first : 2 * suc j ≡ suc (suc (2 * j)) = omega in
+    let second : 2 * suc j + 1 ≡ suc (suc (2 * j + 1)) = omega in
+    subst {A = ℕ × ℕ}
+      (λ at.
+        (value (get_or (a ∷ b ∷ text) at.0 0) < 16)
+        × (value (get_or (a ∷ b ∷ text) at.1 0) < 16)
+        × (get_or list j 0 ≡ value (get_or (a ∷ b ∷ text) at.0 0) * 16 + value (get_or (a ∷ b ∷ text) at.1 0)))
+      (λ i. (first i, second i)) (each (suc j) omega)
+
+all_digits : (text list : List ℕ)
+    → length text ≡ 2 * length list
+    → ReadSo (length list) text list
+    → (are_digits text ≡ true) × (bytes text ≡ list)
+all_digits [] [] size each = (refl, refl)
+all_digits (_ ∷ _) [] size each = absurd (omega only (size))
+all_digits [] (_ ∷ _) size each = absurd (omega only (size))
+all_digits (_ ∷ []) (_ ∷ _) size each = absurd (omega only (size))
+all_digits (a ∷ b ∷ text) (byte ∷ list) size each =
+    let here = each 0 omega in
+    let high : ltb (value a) 16 ≡ true = grind only (here.0) in
+    let low : ltb (value b) 16 ≡ true = grind only (here.1) in
+    let others = all_digits text list (omega only (size)) (later a b byte text list each) in
+    ((λ i. high i && (low i && others.0 i)), λ i. sym here.2 i ∷ others.1 i)
+
+pub read_all : (text list : List ℕ)
+    → length text ≡ 64
+    → length list ≡ 32
+    → ReadSo 32 text list
+    → Ok list ≡ from_hex text
+read_all text list size long each =
+    let it = all_digits text list (omega only (size, long)) (subst (λ n. ReadSo n text list) (sym long) each) in
+    let is_64 : eqb (length text) 64 ≡ true = grind only (size) in
+    sym
+      (λ i. cond (is_64 i) (cond (it.0 i) (Ok (it.1 i)) (Err InvalidByte)) (Err (InvalidLen (length text))))
+
+bad_digit : (text : List ℕ) (i : ℕ) → i < length text → 15 < value (get_or text i 0) → are_digits text ≡ false
+bad_digit [] i inside bad = absurd omega
+bad_digit (c ∷ text) zero inside bad =
+    let here : ltb (value c) 16 ≡ false = grind only (bad) in
+    λ i. here i && are_digits text
+bad_digit (c ∷ text) (suc i) inside bad =
+    let others = bad_digit text i omega bad in
+    rw others (nothing (ltb (value c) 16))
+  where
+    nothing : (b : Bool) → b && false ≡ false
+    nothing true = refl
+    nothing false = refl
+
+pub read_bad : (text : List ℕ) (i c : ℕ)
+    → length text ≡ 64
+    → i < 64
+    → get_or text i 0 ≡ c
+    → 15 < value c
+    → Err InvalidByte ≡ from_hex text
+read_bad text i c size inside is bad =
+    let no = bad_digit text i (omega only (size, inside)) (subst (λ n. 15 < value n) (sym is) bad) in
+    let is_64 : eqb (length text) 64 ≡ true = grind only (size) in
+    sym
+      (λ j. cond (is_64 j) (cond (no j) (Ok (bytes text)) (Err InvalidByte)) (Err (InvalidLen (length text))))

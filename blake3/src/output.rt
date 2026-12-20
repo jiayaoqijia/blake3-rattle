@@ -1,0 +1,100 @@
+// Copyright 2026 The blake3-rattle Authors
+// SPDX-License-Identifier: GPL-3.0-only
+
+//! Output of any length.
+
+use crate::bytes::put;
+use crate::lanes::output_blocks;
+use crate::node::Node;
+use std::fmt;
+use std::marker::Model;
+
+ghost { from Rattle.core.specs.Traits.Clone use Equal, always };
+
+/// The output for one message, which has up to 2^64 - 1 bytes, and a place in it. A contract sees it as a
+/// `specs.Reader`.
+#[derive(Drop)]
+pub struct OutputReader {
+    node: Node,
+    position: u64,
+}
+
+impl Model for OutputReader {
+    ghost Value = { specs.Reader };
+    ghost OutputReader = { λ node position. record { top = node; position = position } };
+}
+
+impl OutputReader {
+    #[inline]
+    pub(crate) fn new(node: Node) -> OutputReader
+        ensures { result ≡ record { top = node; position = 0 } }
+    {
+        OutputReader { node, position: 0 }
+    }
+
+    /// Writes the next bytes of the output to `buf`.
+    ///
+    /// # Panics
+    ///
+    /// If the output would have to have 2^64 bytes or more.
+    pub fn fill(&mut self, buf: &mut [u8])
+        panics_only_if { 2 ^ 64 ≤ self.old.position + length buf.old }
+        ensures bytes { buf.new ≡ specs.output self.old.top self.old.position (length buf.old) }
+        ensures reader {
+            self.new ≡ record { top = self.old.top; position = self.old.position + length buf.old }
+        }
+    {
+        if buf.len() as u64 > u64::MAX - self.position {
+            panic!("the output ends here");
+        }
+        let mut at = 0;
+        while at < buf.len() {
+            let skip = (self.position % 64) as usize;
+            let left = buf.len() - at;
+            if skip == 0 && left >= 512 {
+                output_blocks(&self.node, self.position / 64, buf, at);
+                at += 512;
+                self.position += 512;
+            } else {
+                let count = if left < 64 - skip { left } else { 64 - skip };
+                let block = self.node.output_block(self.position / 64);
+                put(buf, at, block.split_at(skip).1.split_at(count).0);
+                at += count;
+                self.position += count as u64;
+            }
+        }
+    }
+
+    /// The place of the next byte, counted from the start of the output.
+    #[inline]
+    pub fn position(&self) -> u64
+        ensures { result ≡ self.now.position }
+    {
+        self.position
+    }
+
+    /// Goes to any place in the output.
+    #[inline]
+    pub fn set_position(&mut self, position: u64)
+        ensures { self.new ≡ record { top = self.old.top; position = position } }
+    {
+        self.position = position;
+    }
+}
+
+impl Clone for OutputReader {
+    ghost is_clone = { Equal };
+    ghost exact = { always };
+
+    #[inline]
+    fn clone(&self) -> OutputReader {
+        OutputReader { node: self.node, position: self.position }
+    }
+}
+
+/// Doesn't show anything of the message or the key.
+impl fmt::Debug for OutputReader {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("OutputReader { ... }")
+    }
+}

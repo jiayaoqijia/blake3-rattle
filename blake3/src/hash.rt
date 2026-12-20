@@ -1,0 +1,167 @@
+// Copyright 2026 The blake3-rattle Authors
+// SPDX-License-Identifier: GPL-3.0-only
+
+//! A digest, and its text.
+
+use std::fmt;
+use std::marker::Model;
+
+ghost { from Rattle.core.specs.Text.Utf8 use IsUtf8 };
+ghost { from Rattle.std.specs.Fmt use exactly };
+
+/// A digest of 32 bytes. A contract sees it as the list of them.
+#[derive(Clone, Copy)]
+pub struct Hash([u8; 32]);
+
+impl Model for Hash {
+    ghost Value = { List ℕ };
+    ghost Hash = { λ bytes. bytes };
+}
+
+/// The text of a digest: 64 hexadecimal digits in lower case.
+#[derive(Clone, Copy)]
+pub struct HashText {
+    text: [u8; 64],
+    ghost utf8: { IsUtf8 text },
+}
+
+impl Model for HashText {
+    ghost Value = { List ℕ };
+    ghost HashText = { λ text. text };
+}
+
+/// Why a text isn't that of a digest
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum HexError {
+    /// A byte that isn't a hexadecimal digit
+    InvalidByte,
+    /// A length other than 64, which is the one that it has
+    InvalidLen(usize),
+}
+
+const DIGITS: [u8; 16] = *b"0123456789abcdef";
+
+impl Hash {
+    /// The 32 bytes.
+    #[inline]
+    pub fn as_bytes(&self) -> &[u8; 32]
+        ensures { result.now ≡ self.now }
+    {
+        &self.0
+    }
+
+    /// The digest with these bytes.
+    #[inline]
+    pub fn from_bytes(bytes: [u8; 32]) -> Hash
+        ensures { result ≡ bytes }
+    {
+        Hash(bytes)
+    }
+
+    /// The digest as 64 digits.
+    pub fn to_hex(&self) -> HashText
+        ensures { result ≡ specs.to_hex self.now }
+    {
+        let mut text = [0; 64];
+        for i in 0..32 {
+            text[2 * i] = DIGITS[(self.0[i] >> 4) as usize];
+            text[2 * i + 1] = DIGITS[(self.0[i] & 15) as usize];
+        }
+        HashText { text }
+    }
+
+    /// The digest that 64 digits stand for, in either case.
+    pub fn from_hex<T: AsRef<[u8]> + Drop>(hex: T) -> Result<Hash, HexError>
+        ensures { (text : List ℕ) × T-AsSlice.as_ref_gives hex text × (result ≡ specs.from_hex text) }
+    {
+        read(hex.as_ref())
+    }
+}
+
+fn read(text: &[u8]) -> Result<Hash, HexError>
+    ensures { result ≡ specs.from_hex text.now }
+{
+    if text.len() != 64 {
+        return Err(HexError::InvalidLen(text.len()));
+    }
+    let mut bytes = [0; 32];
+    for i in 0..32 {
+        let high = value(text[2 * i]);
+        let low = value(text[2 * i + 1]);
+        if high > 15 || low > 15 {
+            return Err(HexError::InvalidByte);
+        }
+        bytes[i] = high << 4 | low;
+    }
+    Ok(Hash(bytes))
+}
+
+/// What a digit stands for, or 16 for any other byte.
+fn value(c: u8) -> u8
+    ensures { result ≡ specs.value c }
+{
+    if c >= 48 && c <= 57 {
+        c - 48
+    } else if c >= 97 && c <= 102 {
+        c - 87
+    } else if c >= 65 && c <= 70 {
+        c - 55
+    } else {
+        16
+    }
+}
+
+impl HashText {
+    /// The 64 digits as bytes.
+    #[inline]
+    pub fn as_bytes(&self) -> &[u8]
+        ensures { result.now ≡ self.now }
+    {
+        &self.text
+    }
+
+    /// The 64 digits as a string.
+    #[inline]
+    pub fn as_str(&self) -> &str
+        ensures { result.now ≡ self.now }
+    {
+        unsafe { str::from_utf8_unchecked(&self.text) }
+    }
+}
+
+/// Nothing is claimed about the time that a comparison takes.
+impl PartialEq for Hash {
+    ghost eq = { specs.equal };
+
+    #[inline]
+    fn eq(&self, other: &Hash) -> bool {
+        self.0 == other.0
+    }
+}
+
+impl Eq for Hash {}
+
+impl fmt::Display for Hash {
+    ghost shows = { λ digest. Some (exactly (specs.to_hex digest)) };
+
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(self.to_hex().as_str())
+    }
+}
+
+impl fmt::Debug for Hash {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("Hash(\"")?;
+        f.write_str(self.to_hex().as_str())?;
+        f.write_str("\")")
+    }
+}
+
+impl fmt::Display for HexError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match *self {
+            HexError::InvalidByte => write!(f, "invalid hex character"),
+            HexError::InvalidLen(len) => write!(f, "expected 64 hex bytes, received {}", len),
+        }
+    }
+}

@@ -1,0 +1,142 @@
+-- Copyright 2026 The blake3-rattle Authors
+-- SPDX-License-Identifier: GPL-3.0-only
+
+-- What each loop keeps, and why it ends.
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use ℕ, ◌*◌, ◌+◌, ◌-◌, ◌<◌, ◌^◌, ◌≤◌
+from Rattle.blake3.crate.given use
+    chunk-full_blocks-given, hash-impl-Hash-to_hex-given, hash-read-given, hasher-impl-Hasher-absorb-given,
+      hasher-impl-Hasher-top-given, lanes-chunks-given, lanes-output_blocks-given, lanes-places-given, lanes-put-given,
+    output-impl-OutputReader-fill-given,
+    stack-impl-Stack-settle-given, wide-halves-given, wide-leaves-given, wide-pair_up-given
+from Rattle.blake3.crate.proofs.Hashing use Folding, Going
+from Rattle.blake3.crate.proofs.Levels use Leaves, Paired
+from Rattle.blake3.crate.proofs.Texts use ReadSo, Written
+from Rattle.blake3.specs.Blake3 use chain, opening, output
+from Rattle.blake3.specs.Incremental use After, Loose, Stands, entries, weight
+from Rattle.blake3.specs.Internal use Level, Placed, paste, value_in
+from native.List use drop, get_or, length, take
+from std.List use List, [], ◌++◌
+from std.Path use ◌≡◌
+
+abbrev pub chunk-full_blocks {𝓁} : chunk-full_blocks-given {𝓁, _}
+chunk-full_blocks = record {
+  loop-i = λ now.
+    (now.i ≤ now.count)
+    × (now.h.0 ++ now.h.1 ≡ chain now.mode.now now.index now.bytes.now now.i)
+    × (now.d ≡ opening now.mode.now now.i);
+  loop-i-measure = λ now. now.count - now.i;
+}
+
+abbrev pub lanes-places {𝓁} : lanes-places-given {𝓁, _}
+lanes-places = record {
+  loop-k = λ now.
+    (0 < now.k)
+    × ((j : ℕ) → j < now.k → get_or now.place j 0 ≡ now.from + now.step * j)
+    × ((j : ℕ) → now.k ≤ j → j < 8 → get_or now.place j 0 ≡ now.from);
+}
+
+abbrev pub lanes-put {𝓁} : lanes-put-given {𝓁, _}
+lanes-put = record {
+  loop-k = λ now. Placed now.at now.k (value_in now.h.now) now.args.out.old now.out.old;
+}
+
+abbrev pub lanes-chunks {𝓁} : lanes-chunks-given {𝓁, _}
+lanes-chunks = record {
+  loop-i = λ now.
+    (now.i ≤ 15)
+    × ((k : ℕ)
+      → k < 8
+      → value_in now.h k
+        ≡ chain now.mode.now (now.first + k) (take 1024 (drop (get_or now.place k 0) now.bytes.now)) now.i)
+    × (now.d ≡ opening now.mode.now now.i);
+  loop-i-measure = λ now. 15 - now.i;
+}
+
+abbrev pub lanes-output_blocks {𝓁} : lanes-output_blocks-given {𝓁, _}
+lanes-output_blocks = record {
+  loop-k = λ now.
+    now.out.old ≡ paste now.at now.args.out.old (output now.node.now (64 * now.first) (64 * now.k));
+}
+
+abbrev pub wide-leaves {𝓁} : wide-leaves-given {𝓁, _}
+wide-leaves = record {
+  eights = λ now. (now.n ≤ now.whole) × Leaves now.mode.now now.first now.bytes.now now.n now.cvs.old;
+  eights-measure = λ now. now.whole - now.n;
+  ones = λ now. (now.n ≤ now.whole) × Leaves now.mode.now now.first now.bytes.now now.n now.cvs.old;
+  ones-measure = λ now. now.whole - now.n;
+}
+
+abbrev pub wide-pair_up {𝓁} : wide-pair_up-given {𝓁, _}
+wide-pair_up = record {
+  eights = λ now. (now.i ≤ now.pairs) × Paired now.mode.now now.i now.args.cvs.old now.cvs.old;
+  eights-measure = λ now. now.pairs - now.i;
+  ones = λ now. (now.i ≤ now.pairs) × Paired now.mode.now now.i now.args.cvs.old now.cvs.old;
+  ones-measure = λ now. now.pairs - now.i;
+}
+
+abbrev pub wide-halves {𝓁} : wide-halves-given {𝓁, _}
+wide-halves = record {
+  loop-n = λ now.
+    (2 ≤ now.n) × (now.n ≤ 128)
+    × ((height : ℕ) × Level now.mode.now now.first now.bytes.now height now.n now.cvs);
+  loop-n-measure = λ now. now.n;
+}
+
+abbrev pub stack-impl-Stack-settle {𝓁} : stack-impl-Stack-settle-given {𝓁, _}
+stack-impl-Stack-settle = record {
+  joins = λ now.
+    let before = now.args.self.old in
+    let stack = entries now.fields_of-self.cvs now.fields_of-self.heights now.fields_of-self.len in
+    (now.fields_of-self.len ≤ 56)
+    × (weight stack ≡ weight before)
+    × ((message : List ℕ)
+      → 1024 * weight before ≤ length message
+      → length message < 2 ^ 64
+      → Stands now.mode.now message before
+      → Stands now.mode.now message stack)
+    × (Loose before → Loose stack);
+  joins-measure = λ now. now.fields_of-self.len;
+}
+
+abbrev pub hasher-impl-Hasher-absorb {𝓁} : hasher-impl-Hasher-absorb-given {𝓁, _}
+hasher-impl-Hasher-absorb = record {
+  subtrees = λ now.
+    let self = now.fields_of-self in
+    (self.kept ≡ 0) × Going now.args.self.old now.args.input.now self.stack self.chunks now.rest.now;
+  subtrees-measure = λ now. length now.rest;
+  smaller = λ now.
+    (now.height ≤ 7)
+    × (0 < length now.fields_of-self.stack → now.height ≤ (get_or now.fields_of-self.stack 0 (0, [])).0);
+  smaller-measure = λ now. now.height;
+}
+
+abbrev pub hasher-impl-Hasher-top {𝓁} : hasher-impl-Hasher-top-given {𝓁, _}
+hasher-impl-Hasher-top = record {
+  loop-skip = λ now.
+    let self = now.fields_of-self in
+    (now.skip < length self.stack)
+    × ((message : List ℕ)
+      → After self.mode message now.self.now
+      → Folding self.mode message (drop now.skip self.stack) now.cv);
+  loop-skip-measure = λ now. length now.fields_of-self.stack - now.skip;
+}
+
+abbrev pub output-impl-OutputReader-fill {𝓁} : output-impl-OutputReader-fill-given {𝓁, _}
+output-impl-OutputReader-fill = record {
+  loop-at = λ now.
+    let self = now.args.self.old in
+    (now.at ≤ length now.buf.old)
+    × (now.fields_of-self.node ≡ self.top)
+    × (now.fields_of-self.position ≡ self.position + now.at)
+    × (now.buf.old ≡ paste 0 now.args.buf.old (output self.top self.position now.at));
+  loop-at-measure = λ now. length now.buf - now.at;
+}
+
+abbrev pub hash-impl-Hash-to_hex {𝓁} : hash-impl-Hash-to_hex-given {𝓁, _}
+hash-impl-Hash-to_hex = record { loop-i = λ now. Written now.i now.text now.self.now; }
+
+abbrev pub hash-read {𝓁} : hash-read-given {𝓁, _}
+hash-read = record { loop-i = λ now. ReadSo now.i now.text.now now.bytes; }

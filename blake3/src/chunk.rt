@@ -1,0 +1,47 @@
+// Copyright 2026 The blake3-rattle Authors
+// SPDX-License-Identifier: GPL-3.0-only
+
+//! One chunk, block by block.
+
+use crate::bytes::put;
+use crate::node::{Block, END, Mode, Node, START, block, chained, joined, pair};
+
+/// The chaining value after `count` blocks, which are whole and not the last.
+#[inline(never)]
+fn full_blocks(mode: &Mode, index: u64, bytes: &[u8], count: usize) -> [u32; 8]
+    requires { 64 * count ≤ length bytes.now }
+    ensures { result ≡ specs.chain mode.now index bytes.now count }
+{
+    let mut h = pair(&mode.key);
+    let mut d = mode.flags | START;
+    let mut i = 0;
+    while i < count {
+        h = chained(h, &block(bytes, 64 * i), index, 64, d);
+        d = mode.flags;
+        i += 1;
+    }
+    joined(h)
+}
+
+/// The node of the chunk with the number `index`: its last block, after the others are compressed.
+pub(crate) fn chunk(mode: &Mode, index: u64, bytes: &[u8]) -> Node
+    requires { length bytes.now ≤ 1024 }
+    ensures { result ≡ specs.chunk_node mode.now index bytes.now }
+{
+    let mut full = 0;
+    let mut h = mode.key;
+    let mut d = mode.flags | START | END;
+    if bytes.len() > 64 {
+        full = (bytes.len() - 1) / 64;
+        h = full_blocks(mode, index, bytes, full);
+        d = mode.flags | END;
+    }
+    prove! { specs.Before mode.now index bytes.now full h d };
+    let left = bytes.len() - 64 * full;
+    if left == 64 {
+        return Node { h, m: Block::read(bytes, 64 * full), t: index, b: 64, d };
+    }
+    let mut last = [0; 64];
+    put(&mut last, 0, bytes.split_at(64 * full).1);
+    Node { h, m: Block::read(&last, 0), t: index, b: left as u32, d }
+}

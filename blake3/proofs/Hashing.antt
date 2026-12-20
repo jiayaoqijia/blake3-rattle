@@ -1,0 +1,437 @@
+-- Copyright 2026 The blake3-rattle Authors
+-- SPDX-License-Identifier: GPL-3.0-only
+
+-- A hasher that gets its message in pieces ends at the root of the definition.
+
+from Prim.Native.Nat use suc, ℕ, ◌*◌, ◌+◌, ◌-◌, ◌<◌, ◌^◌, ◌≤◌
+from Rattle.blake3.crate.proofs.Bytes use paste-front
+from Rattle.blake3.crate.proofs.Stack use Big, folded, loose-big, low_height, stands_more, strict-big, strict-loose
+from Rattle.blake3.crate.proofs.Tree use is_chunk, some_span, split
+from Rattle.blake3.specs.Blake3 use Mode, chaining_value, chunk_node, node, parent, root, span
+from Rattle.blake3.specs.Incremental use After, Entry, Hasher, Loose, Sound, Stands, Strict, weight
+from Rattle.blake3.specs.Internal use Halves, paste
+from native.List use
+    drop, drop-append, drop-append_of_le, drop-drop, drop-eq-get_or-cons, drop-take, drop_of_length-le, get_or,
+    length, length-append, length-drop, length-take, length-take_of_le, take, take-append, take-take,
+    take_of_length-le
+from native.Nat use min-eq_left
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Logic use inr, ◌⊎◌
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+-- ---- The input
+
+-- The stack stands for the start of the message, and `rest` follows.
+pub record Follows (mode : Mode) (whole : List ℕ) (stack : List Entry) (chunks : ℕ) (rest : List ℕ) : Type 0 where
+  pub size : length whole ≡ 1024 * chunks + length rest
+  pub stands : Stands mode whole stack
+  pub is_rest : rest ≡ drop (1024 * chunks) whole
+
+-- What the code keeps while it takes `input`, of which `rest` is left
+pub record Going (self : Hasher) (input : List ℕ) (stack : List Entry) (chunks : ℕ) (rest : List ℕ) : Type 0 where
+  pub weighs : weight stack ≡ chunks
+  pub few : 1024 * chunks + length rest < 2 ^ 64
+  pub loose : Loose stack
+  pub unfinished : length rest ≡ 0 → (length stack ≡ 0) ⊎ (2 ≤ length stack)
+  pub follows : (message : List ℕ) → After self.mode message self → Follows self.mode (message ++ input) stack chunks
+    rest
+
+pub begins : (self : Hasher) (input message : List ℕ)
+    → weight self.stack ≡ self.chunks
+    → After self.mode message self
+    → Follows self.mode (message ++ input) self.stack self.chunks (self.kept ++ input)
+begins self input message weighs after =
+    let before : 1024 * self.chunks ≤ length message = omega after.size in
+    record {
+      size = length-append message input ∙ omega (after.size, length-append self.kept input);
+      stands = stands_more self.mode message input self.stack (omega only (weighs, before)) after.stands;
+      is_rest =
+        ap (λ it. it ++ input) after.rest ∙ sym (drop-append_of_le (1024 * self.chunks) message input before);
+    }
+
+-- One more chunk
+pub one_more : (mode : Mode) (whole : List ℕ) (stack : List Entry) (chunks : ℕ) (rest cv : List ℕ)
+    → weight stack ≡ chunks
+    → 1024 ≤ length rest
+    → cv ≡ chaining_value (chunk_node mode chunks (take 1024 rest))
+    → Follows mode whole stack chunks rest
+    → Follows mode whole ((0, cv) ∷ stack) (chunks + 1) (drop 1024 rest)
+one_more mode whole stack chunks rest cv weighs long is so_far =
+    let next : 1024 * chunks + 1024 ≡ 1024 * (chunks + 1) = omega in
+    record {
+      size = so_far.size ∙ omega (length-drop 1024 rest, long);
+      stands =
+        (is
+        ∙ ap chaining_value (sym (is_chunk mode chunks (take 1024 rest) (omega (length-take 1024 rest))))
+        ∙ (λ i. chaining_value (node mode chunks (take 1024 (so_far.is_rest i))))
+        ∙ ap (λ n. chaining_value (node mode n (take 1024 (drop (1024 * n) whole)))) (sym weighs),
+        so_far.stands);
+      is_rest =
+        ap (drop 1024) so_far.is_rest ∙ drop-drop 1024 (1024 * chunks) whole ∙ ap (λ n. drop n whole) next;
+    }
+
+only_height : (height high : ℕ) → span high < span (suc height) → span (suc height) ≤ span (suc high) → high ≡ height
+only_height height high less more =
+    let up : high < suc height = low_height high (suc height) omega in
+    let down : height < suc high = low_height height (suc high) omega in
+    omega only (up, down)
+
+-- Two more nodes of the same height
+pub two_more : (mode : Mode) (whole : List ℕ) (stack : List Entry) (chunks height : ℕ) (rest left right : List ℕ)
+    → weight stack ≡ chunks
+    → span (suc height) ≤ length rest
+    → Halves mode chunks (take (span (suc height)) rest) left right
+    → Follows mode whole stack chunks rest
+    → Follows mode whole ((height, right) ∷ (height, left) ∷ stack) (chunks + 2 ^ suc height)
+        (drop (span (suc height)) rest)
+two_more mode whole stack chunks height rest left right weighs long halves so_far =
+    let now : List ℕ = take (span (suc height)) rest in
+    let size : length now ≡ span (suc height) = length-take_of_le (span (suc height)) rest long in
+    let same : halves.height ≡ height =
+      only_height height halves.height (omega (halves.long, size)) (omega (halves.fits, size)) in
+    let half : span height ≤ span (suc height) = omega in
+    let next : 1024 * chunks + span (suc height) ≡ 1024 * (chunks + 2 ^ suc height) = omega in
+    let place : 1024 * chunks + span height ≡ 1024 * (chunks + 2 ^ height) = omega in
+    let front : take (span height) now ≡ take (span height) rest =
+      take-take (span height) (span (suc height)) rest ∙ ap (λ n. take n rest) (min-eq_left half) in
+    let back : drop (span height) now ≡ take (span height) (drop (span height) rest) =
+      let other : span (suc height) - span height ≡ span height = omega in
+      drop-take (span height) (span (suc height)) rest ∙ ap (λ n. take n (drop (span height) rest)) other in
+    record {
+      size = so_far.size ∙ omega (length-drop (span (suc height)) rest, long);
+      stands =
+        (halves.is_right
+        ∙ ap (λ h. chaining_value (node mode (chunks + 2 ^ h) (drop (span h) now))) same
+        ∙ ap (λ part. chaining_value (node mode (chunks + 2 ^ height) part))
+            (back
+            ∙ ap (take (span height))
+                (ap (drop (span height)) so_far.is_rest ∙ drop-drop (span height) (1024 * chunks) whole
+                ∙ ap (λ n. drop n whole) place))
+        ∙ ap
+            (λ n. chaining_value (node mode (n + 2 ^ height)
+              (take (span height) (drop (1024 * (n + 2 ^ height)) whole))))
+            (sym weighs),
+        (halves.is_left
+        ∙ ap (λ h. chaining_value (node mode chunks (take (span h) now))) same
+        ∙ ap (λ part. chaining_value (node mode chunks part)) (front ∙ ap (take (span height)) so_far.is_rest)
+        ∙ ap (λ n. chaining_value (node mode n (take (span height) (drop (1024 * n) whole)))) (sym weighs),
+        so_far.stands));
+      is_rest =
+        ap (drop (span (suc height))) so_far.is_rest
+        ∙ drop-drop (span (suc height)) (1024 * chunks) whole
+        ∙ ap (λ n. drop n whole) next;
+    }
+
+-- The loop starts behind the chunk that the hasher kept, once that is full,
+pub start_full : (self : Hasher) (input cv : List ℕ) (room : ℕ)
+    → weight self.stack ≡ self.chunks
+    → 1024 * self.chunks + length self.kept + length input < 2 ^ 64
+    → Strict 0 self.stack
+    → length self.kept + room ≡ 1024
+    → room < length input
+    → cv ≡ chaining_value (chunk_node self.mode self.chunks (self.kept ++ take room input))
+    → Going self input ((0, cv) ∷ self.stack) (self.chunks + 1) (drop room input)
+start_full self input cv room weighs few strict full more is =
+    let long : length self.kept ≤ 1024 = omega full in
+    let others : 1024 - length self.kept ≡ room = omega full in
+    let front : take 1024 (self.kept ++ input) ≡ self.kept ++ take room input =
+      take-append 1024 self.kept input
+      ∙ λ i. take_of_length-le self.kept {i = 1024} long i ++ take (others i) input in
+    let back : drop 1024 (self.kept ++ input) ≡ drop room input =
+      drop-append 1024 self.kept input
+      ∙ λ i. drop_of_length-le self.kept {i = 1024} long i ++ drop (others i) input in
+    record {
+      weighs = omega weighs;
+      few = omega (length-drop room input, full, few, more);
+      loose = strict;
+      unfinished = λ none. absurd (omega only (length-drop room input, none, more));
+      follows = λ message after.
+        subst (Follows self.mode (message ++ input) ((0, cv) ∷ self.stack) (self.chunks + 1)) back
+          (one_more self.mode (message ++ input) self.stack self.chunks (self.kept ++ input) cv weighs
+            (omega only (length-append self.kept input, full, more))
+            (is ∙ ap (λ part. chaining_value (chunk_node self.mode self.chunks part)) (sym front))
+            (begins self input message weighs after));
+    }
+
+-- or right away, if it kept nothing.
+pub start_empty : (self : Hasher) (input : List ℕ)
+    → Sound self.stack self.chunks (length self.kept)
+    → length self.kept ≡ 0
+    → 1024 * self.chunks + length self.kept + length input < 2 ^ 64
+    → Going self input self.stack self.chunks input
+start_empty self input sound none few = record {
+  weighs = sound.weighs;
+  few = omega only (few);
+  loose = sound.loose;
+  unfinished = λ _. sound.unfinished none;
+  follows = λ message after.
+    subst (Follows self.mode (message ++ input) self.stack self.chunks) (nothing self.kept input none)
+      (begins self input message sound.weighs after);
+}
+  where
+    nothing : (kept input : List ℕ) → length kept ≡ 0 → kept ++ input ≡ input
+    nothing [] input none = refl
+    nothing (x ∷ kept) input none = absurd (omega only (none))
+
+-- Joining entries of the same height changes nothing.
+pub go_settled : (self : Hasher) (input : List ℕ) (stack settled : List Entry) (chunks : ℕ) (rest : List ℕ)
+    → 0 < length rest
+    → weight settled ≡ weight stack
+    → ((message : List ℕ)
+      → 1024 * weight stack ≤ length message
+      → length message < 2 ^ 64
+      → Stands self.mode message stack
+      → Stands self.mode message settled)
+    → Strict 0 settled
+    → Going self input stack chunks rest
+    → Going self input settled chunks rest
+go_settled self input stack settled chunks rest more weight_is stands strict so_far = record {
+  weighs = weight_is ∙ so_far.weighs;
+  few = so_far.few;
+  loose = strict-loose 0 settled strict;
+  unfinished = λ none. absurd (omega only (more, none));
+  follows = λ message after.
+    let it = so_far.follows message after in
+    record {
+      size = it.size;
+      stands =
+        stands (message ++ input) (omega only (it.size, so_far.weighs)) (omega only (it.size, so_far.few)) it.stands;
+      is_rest = it.is_rest;
+    };
+}
+
+pub go_one : (self : Hasher) (input : List ℕ) (stack : List Entry) (chunks next : ℕ) (rest rest_2 cv : List ℕ)
+    → 1024 < length rest
+    → Strict 0 stack
+    → next ≡ chunks + 1
+    → rest_2 ≡ drop 1024 rest
+    → cv ≡ chaining_value (chunk_node self.mode chunks (take 1024 rest))
+    → Going self input stack chunks rest
+    → Going self input ((0, cv) ∷ stack) next rest_2
+go_one self input stack chunks next rest rest_2 cv more strict is_next is_rest is so_far =
+    let left = ap length is_rest ∙ length-drop 1024 rest in
+    record {
+      weighs = omega (so_far.weighs, is_next);
+      few = omega only (so_far.few, left, is_next, more);
+      loose = strict;
+      unfinished = λ none. absurd (omega only (left, none, more));
+      follows = λ message after.
+        subst (λ r. Follows self.mode (message ++ input) ((0, cv) ∷ stack) next r) (sym is_rest)
+          (subst (λ n. Follows self.mode (message ++ input) ((0, cv) ∷ stack) n (drop 1024 rest)) (sym is_next)
+            (one_more self.mode (message ++ input) stack chunks rest cv so_far.weighs (omega only (more)) is
+              (so_far.follows message after)));
+    }
+
+pub raised : (height : ℕ) (stack : List Entry)
+    → (0 < length stack → height ≤ (get_or stack 0 (0, [])).0)
+    → Strict 0 stack
+    → Strict height stack
+raised height [] low strict = strict
+raised height (entry ∷ rest) low (_, others) = (low omega, others)
+
+-- The topmost entry is at least as high as the two that come on top of it.
+pub go_two : (self : Hasher) (input : List ℕ) (stack : List Entry) (chunks next height : ℕ)
+    → (rest rest_2 left right : List ℕ)
+    → span (suc height) ≤ length rest
+    → Strict (suc height) stack
+    → next ≡ chunks + 2 ^ suc height
+    → rest_2 ≡ drop (span (suc height)) rest
+    → Halves self.mode chunks (take (span (suc height)) rest) left right
+    → Going self input stack chunks rest
+    → Going self input ((height, right) ∷ (height, left) ∷ stack) next rest_2
+go_two self input stack chunks next height rest rest_2 left right fits strict is_next is_rest halves so_far =
+    let remain = ap length is_rest ∙ length-drop (span (suc height)) rest in
+    record {
+      weighs = omega (so_far.weighs, is_next);
+      few = omega (so_far.few, remain, is_next, fits);
+      loose = (omega, strict);
+      unfinished = λ _. inr omega;
+      follows = λ message after.
+        subst (λ r. Follows self.mode (message ++ input) ((height, right) ∷ (height, left) ∷ stack) next r)
+          (sym is_rest)
+          (subst
+            (λ n.
+              Follows self.mode (message ++ input) ((height, right) ∷ (height, left) ∷ stack) n
+                (drop (span (suc height)) rest))
+            (sym is_next)
+            (two_more self.mode (message ++ input) stack chunks height rest left right so_far.weighs fits halves
+              (so_far.follows message after)));
+    }
+
+-- The input is taken, and what is left of it is kept.
+pub ends : (self now : Hasher) (input message : List ℕ) (mode : Mode)
+    → now.mode ≡ self.mode
+    → ((message : List ℕ)
+      → After self.mode message self
+      → Follows self.mode (message ++ input) now.stack now.chunks now.kept)
+    → After mode message self
+    → After mode (message ++ input) now
+ends self now input message mode same follows after =
+    let this : After self.mode message self =
+      subst (λ m. After m message self) (sym after.same_mode) after in
+    let it = follows message this in
+    record {
+      same_mode = same ∙ after.same_mode;
+      size = it.size;
+      stands = subst (λ m. Stands m (message ++ input) now.stack) after.same_mode it.stands;
+      rest = it.is_rest;
+    }
+
+-- The bytes of the buffer, after more of them are put behind the first `kept`
+pub filled : (buffer new more : List ℕ) (kept all : ℕ)
+    → kept + length more ≤ length buffer
+    → all ≡ kept + length more
+    → new ≡ paste kept buffer more
+    → take all new ≡ take kept buffer ++ more
+filled buffer new more kept all fits is_all is =
+    (λ i. take (is_all i) (is i)) ∙ paste-front kept buffer more fits
+
+-- ---- From the top of the stack down
+
+-- `cv` is the chaining value of the node for all that follows `rest`.
+pub record Folding (mode : Mode) (message : List ℕ) (rest : List Entry) (cv : List ℕ) : Type 0 where
+  pub more : 1024 * weight rest < length message
+  pub stands : Stands mode message rest
+  pub big : Big (length message - 1024 * weight rest) rest
+  pub is : cv ≡ chaining_value (node mode (weight rest) (drop (1024 * weight rest) message))
+
+-- It starts with the chunk that the hasher keeps,
+pub from_kept : (mode : Mode) (message : List ℕ) (hasher : Hasher) (cv : List ℕ)
+    → weight hasher.stack ≡ hasher.chunks
+    → Strict 0 hasher.stack
+    → 0 < length hasher.kept
+    → length hasher.kept ≤ 1024
+    → cv ≡ chaining_value (chunk_node mode hasher.chunks hasher.kept)
+    → After mode message hasher
+    → Folding mode message hasher.stack cv
+from_kept mode message hasher cv weighs strict some_kept few is after = record {
+  more = omega (after.size, weighs, some_kept);
+  stands = after.stands;
+  big = strict-big 0 (length message - 1024 * weight hasher.stack) hasher.stack (omega (after.size, weighs, few))
+    strict;
+  is =
+    is
+    ∙ ap chaining_value (sym (is_chunk mode hasher.chunks hasher.kept few))
+    ∙ (λ i. chaining_value (node mode hasher.chunks (after.rest i)))
+    ∙ ap (λ n. chaining_value (node mode n (drop (1024 * n) message))) (sym weighs);
+}
+
+-- or with the topmost entry.
+pub from_top : (mode : Mode) (message : List ℕ) (entry : Entry) (rest : List Entry)
+    → length message ≡ 1024 * weight (entry ∷ rest)
+    → Loose (entry ∷ rest)
+    → Stands mode message (entry ∷ rest)
+    → Folding mode message rest entry.1
+from_top mode message entry rest size loose (is, others) =
+    let before = 1024 * weight rest in
+    let whole : 1024 * (weight rest + 2 ^ entry.0) ≡ before + span entry.0 = omega in
+    let left : length message - before ≡ span entry.0 = omega (size, whole) in
+    let all : length (drop before message) ≤ span entry.0 = omega only (length-drop before message, left) in
+    record {
+      more = omega (size, whole, some_span entry.0);
+      stands = others;
+      big = subst (λ n. Big n rest) (sym left) (loose-big entry rest loose);
+      is =
+        is
+        ∙ ap (λ part. chaining_value (node mode (weight rest) part))
+            (take_of_length-le (drop before message) {i = span entry.0} all);
+    }
+
+pub one_down : (mode : Mode) (message : List ℕ) (entry : Entry) (rest : List Entry) (cv next : List ℕ)
+    → length message < 2 ^ 64
+    → next ≡ chaining_value (parent mode entry.1 cv)
+    → Folding mode message (entry ∷ rest) cv
+    → Folding mode message rest next
+one_down mode message entry rest cv next few is so_far =
+    let whole : 1024 * (weight rest + 2 ^ entry.0) ≡ 1024 * weight rest + span entry.0 = omega in
+    let tail : length message - 1024 * weight (entry ∷ rest) + span entry.0 ≡ length message - 1024 * weight rest =
+      omega (so_far.more, whole) in
+    record {
+      more = omega (so_far.more, whole);
+      stands = so_far.stands.1;
+      big = subst (λ n. Big n rest) tail so_far.big.1;
+      is = is ∙ ap chaining_value (folds mode message entry rest cv few so_far);
+    }
+  where
+    folds : (mode : Mode) (message : List ℕ) (entry : Entry) (rest : List Entry) (cv : List ℕ)
+        → length message < 2 ^ 64
+        → Folding mode message (entry ∷ rest) cv
+        → parent mode entry.1 cv ≡ node mode (weight rest) (drop (1024 * weight rest) message)
+    folds mode message entry rest cv few so_far =
+        folded mode message entry rest cv so_far.more few (omega (so_far.big.0, so_far.more)) so_far.stands so_far.is
+
+-- The last entry is below the root.
+pub at_root : (mode : Mode) (message : List ℕ) (entry : Entry) (cv : List ℕ)
+    → length message < 2 ^ 64
+    → Folding mode message (entry ∷ []) cv
+    → parent mode entry.1 cv ≡ root mode message
+at_root mode message entry cv few so_far =
+    folded mode message entry [] cv so_far.more few (omega (so_far.big.0, so_far.more)) so_far.stands so_far.is
+
+-- ---- The same steps, on a place in the stack
+
+abbrev below : (stack : List Entry) (skip : ℕ) → List ℕ
+below stack skip = (get_or stack skip (0, [])).1
+
+first_is : (stack : List Entry) (skip : ℕ)
+    → skip < length stack
+    → drop skip stack ≡ get_or stack skip (0, []) ∷ drop (suc skip) stack
+first_is stack skip inside = drop-eq-get_or-cons stack skip (0, []) inside
+
+pub from_first : (mode : Mode) (message : List ℕ) (stack : List Entry)
+    → 0 < length stack
+    → length message ≡ 1024 * weight stack
+    → Loose stack
+    → Stands mode message stack
+    → Folding mode message (drop 1 stack) (below stack 0)
+from_first mode message [] inside _ _ _ = absurd omega
+from_first mode message (entry ∷ rest) inside size loose stands = from_top mode message entry rest size loose stands
+
+pub step_down : (mode : Mode) (message : List ℕ) (stack : List Entry) (skip next_skip : ℕ) (cv next : List ℕ)
+    → skip < length stack
+    → length message < 2 ^ 64
+    → next_skip ≡ suc skip
+    → next ≡ chaining_value (parent mode (below stack skip) cv)
+    → Folding mode message (drop skip stack) cv
+    → Folding mode message (drop next_skip stack) next
+step_down mode message stack skip next_skip cv next inside few is_skip is so_far =
+    subst (λ n. Folding mode message (drop n stack) next) (sym is_skip)
+      (one_down mode message (get_or stack skip (0, [])) (drop (suc skip) stack) cv next few is
+        (subst (λ s. Folding mode message s cv) (first_is stack skip inside) so_far))
+
+pub last_down : (mode : Mode) (message : List ℕ) (stack : List Entry) (skip : ℕ) (cv : List ℕ)
+    → skip < length stack
+    → length stack ≤ suc skip
+    → length message < 2 ^ 64
+    → Folding mode message (drop skip stack) cv
+    → parent mode (below stack skip) cv ≡ root mode message
+last_down mode message stack skip cv inside last few so_far =
+    at_root mode message (get_or stack skip (0, [])) cv few
+      (subst (λ s. Folding mode message s cv)
+        (first_is stack skip inside
+        ∙ ap (λ rest. get_or stack skip (0, []) ∷ rest) (drop_of_length-le stack {i = suc skip} last)) so_far)
+
+no_weight : (stack : List Entry) → length stack ≡ 0 → weight stack ≡ 0
+no_weight [] is = refl
+no_weight (entry ∷ rest) is = absurd (omega only (is))
+
+-- A hasher without a stack has all of its message in the buffer.
+pub only_kept : (mode : Mode) (message : List ℕ) (hasher : Hasher)
+    → weight hasher.stack ≡ hasher.chunks
+    → length hasher.stack ≡ 0
+    → length hasher.kept ≤ 1024
+    → After mode message hasher
+    → chunk_node hasher.mode 0 hasher.kept ≡ root mode message
+only_kept mode message hasher weighs empty few after =
+    let first : 1024 * hasher.chunks ≡ 0 = omega only (weighs, no_weight hasher.stack empty) in
+    sym (is_chunk hasher.mode 0 hasher.kept few)
+    ∙ λ i. node (after.same_mode i) 0 ((after.rest ∙ ap (λ n. drop n message) first) i)
+
+-- ---- A message at once
+
+pub of_halves : (mode : Mode) (message left right : List ℕ)
+    → Halves mode 0 message left right
+    → parent mode left right ≡ root mode message
+of_halves mode message left right halves =
+    (λ i. parent mode (halves.is_left i) (halves.is_right i))
+    ∙ sym (split mode halves.height 0 message halves.low halves.long halves.fits)

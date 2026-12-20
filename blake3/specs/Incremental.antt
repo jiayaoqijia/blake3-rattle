@@ -1,0 +1,81 @@
+-- Copyright 2026 The blake3-rattle Authors
+-- SPDX-License-Identifier: GPL-3.0-only
+
+-- What a contract sees of a hasher that gets its message in pieces.
+
+from Prim.Native.Nat use suc, zero, ℕ, ◌*◌, ◌+◌, ◌<◌, ◌^◌, ◌≤◌
+from Rattle.blake3.specs.Blake3 use Mode, Node, chaining_value, node, span
+from native.List use drop, get_or, length, take
+from std.List use List, [], ◌∷◌
+from std.Logic use ◌⊎◌
+from std.Path use ◌≡◌
+
+-- ---- The stack
+
+-- The node for 2 ^ height chunks, by its height and its chaining value. A stack of them has the last one on top.
+abbrev pub Entry : Type 0
+Entry = ℕ × List ℕ
+
+-- What the code keeps, as a stack: the first `len` chaining values and heights, the last of them on top
+abbrev pub entries : (cvs : List (List ℕ)) (heights : List ℕ) (len : ℕ) → List Entry
+entries cvs heights zero = []
+entries cvs heights (suc n) = (get_or heights n 0, get_or cvs n []) ∷ entries cvs heights n
+
+-- How many chunks a stack has
+abbrev pub weight : (stack : List Entry) → ℕ
+weight [] = 0
+weight (entry ∷ rest) = weight rest + 2 ^ entry.0
+
+-- The entries are nodes of the tree for this message, side by side, from its first chunk on.
+abbrev pub Stands : (mode : Mode) (message : List ℕ) (stack : List Entry) → Type 0
+Stands mode message [] = Unit {0}
+Stands mode message (entry ∷ rest) =
+    (entry.1 ≡ chaining_value (node mode (weight rest) (take (span entry.0) (drop (1024 * weight rest) message))))
+    × Stands mode message rest
+
+-- The heights grow from the top down, and start with `least` or more.
+abbrev pub Strict : (least : ℕ) (stack : List Entry) → Type 0
+Strict least [] = Unit {0}
+Strict least (entry ∷ rest) = (least ≤ entry.0) × Strict (suc entry.0) rest
+
+-- The same, but the topmost two may have the same height.
+abbrev pub Loose : (stack : List Entry) → Type 0
+Loose [] = Unit {0}
+Loose (entry ∷ rest) = Strict entry.0 rest
+
+-- ---- The hasher
+
+-- `kept` are the bytes of the message that follow the chunks in the stack.
+pub record Hasher : Type 0 where
+  pub mode : Mode
+  pub stack : List Entry
+  pub chunks : ℕ
+  pub kept : List ℕ
+
+-- `hasher` has got this message, in this mode. Where it was cut into pieces makes a difference for the stack, but none
+-- for a digest.
+pub record After (mode : Mode) (message : List ℕ) (hasher : Hasher) : Type 0 where
+  pub same_mode : hasher.mode ≡ mode
+  pub size : length message ≡ 1024 * hasher.chunks + length hasher.kept
+  pub stands : Stands mode message hasher.stack
+  pub rest : hasher.kept ≡ drop (1024 * hasher.chunks) message
+
+-- How many bytes a hasher has got
+abbrev pub count : Hasher → ℕ
+count hasher = 1024 * hasher.chunks + length hasher.kept
+
+-- What is true of every hasher. The last node of the tree is still open: a hasher whose chunks are all in the stack
+-- has at least two entries there, or none.
+pub record Sound (stack : List Entry) (chunks kept : ℕ) : Type 0 where
+  pub weighs : weight stack ≡ chunks
+  pub few : 1024 * chunks + kept < 2 ^ 64
+  pub loose : Loose stack
+  pub strict : 0 < kept → Strict 0 stack
+  pub unfinished : kept ≡ 0 → (length stack ≡ 0) ⊎ (2 ≤ length stack)
+
+-- ---- The output
+
+-- The root, and how many bytes of the output are out
+pub record Reader : Type 0 where
+  pub top : Node
+  pub position : ℕ

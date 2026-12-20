@@ -1,0 +1,113 @@
+-- Copyright 2026 The chacha20-rattle Authors
+-- Copyright 2026 The blake3-rattle Authors
+-- SPDX-License-Identifier: GPL-3.0-only
+
+-- What the contracts of the steps inside this crate say. Those for callers don't mention it.
+
+from Prim.Native.Nat use bit_or, suc, ℕ, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌, ◌≤◌
+from Rattle.blake3.specs.Blake3 use Mode, Sixteen, Words, chain, chaining_value, node, opening, span, word
+from Rattle.core.specs.Numbers.Bits use little_endian
+from native.List use drop, get_or, length, take
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Logic use ◌⊎◌
+from std.Path use ◌≡◌
+
+-- ---- Vectors
+
+abbrev pub lane_of : (vector : List ℕ) (k : ℕ) → ℕ
+lane_of vector k = get_or vector k 0
+
+-- That lane of 8 vectors
+abbrev pub column : (a b c d e f g h : List ℕ) (k : ℕ) → List ℕ
+column a b c d e f g h k =
+    lane_of a k ∷ lane_of b k ∷ lane_of c k ∷ lane_of d k ∷ lane_of e k ∷ lane_of f k ∷ lane_of g k ∷ lane_of h k ∷ []
+
+-- The 8 words of the 32 bytes from `at` on
+abbrev pub row_at : (at : ℕ) (bytes : List ℕ) → List ℕ
+row_at at bytes =
+    word at bytes ∷ word (at + 4) bytes ∷ word (at + 8) bytes ∷ word (at + 12) bytes
+    ∷ word (at + 16) bytes ∷ word (at + 20) bytes ∷ word (at + 24) bytes ∷ word (at + 28) bytes ∷ []
+
+-- The bytes of words in a row
+abbrev pub row_bytes : List ℕ → List ℕ
+row_bytes [] = []
+row_bytes (x ∷ rest) = little_endian 4 x ++ row_bytes rest
+
+-- One state, with a row of it in every vector
+pub record Rows : Type 0 where
+  pub a : List ℕ
+  pub b : List ℕ
+  pub c : List ℕ
+  pub d : List ℕ
+
+abbrev pub state_of : Rows → Words
+state_of s = record {
+  w0 = lane_of s.a 0; w1 = lane_of s.a 1; w2 = lane_of s.a 2; w3 = lane_of s.a 3;
+  w4 = lane_of s.b 0; w5 = lane_of s.b 1; w6 = lane_of s.b 2; w7 = lane_of s.b 3;
+  w8 = lane_of s.c 0; w9 = lane_of s.c 1; w10 = lane_of s.c 2; w11 = lane_of s.c 3;
+  w12 = lane_of s.d 0; w13 = lane_of s.d 1; w14 = lane_of s.d 2; w15 = lane_of s.d 3;
+}
+
+-- The code keeps 8 states side by side, so that each of the 16 is a vector. This is the state in one lane.
+abbrev pub state_in : {A : Type 0} (lane : A → ℕ → ℕ) → Sixteen A → (k : ℕ) → Words
+state_in lane s k = record {
+  w0 = lane s.w0 k; w1 = lane s.w1 k; w2 = lane s.w2 k; w3 = lane s.w3 k;
+  w4 = lane s.w4 k; w5 = lane s.w5 k; w6 = lane s.w6 k; w7 = lane s.w7 k;
+  w8 = lane s.w8 k; w9 = lane s.w9 k; w10 = lane s.w10 k; w11 = lane s.w11 k;
+  w12 = lane s.w12 k; w13 = lane s.w13 k; w14 = lane s.w14 k; w15 = lane s.w15 k;
+}
+
+-- The same for 8 chaining values
+pub record Eight : Type 0 where
+  pub h0 : List ℕ
+  pub h1 : List ℕ
+  pub h2 : List ℕ
+  pub h3 : List ℕ
+  pub h4 : List ℕ
+  pub h5 : List ℕ
+  pub h6 : List ℕ
+  pub h7 : List ℕ
+
+abbrev pub value_in : Eight → (k : ℕ) → List ℕ
+value_in h k = column h.h0 h.h1 h.h2 h.h3 h.h4 h.h5 h.h6 h.h7 k
+
+-- `old` with `new` written over it from `at` on
+abbrev pub paste : (at : ℕ) (old new : List ℕ) → List ℕ
+paste at old new = take at old ++ new ++ drop (at + length new) old
+
+-- ---- One chunk
+
+-- What the code has before it takes the last block: the number of those before it, the chaining value after them, and
+-- the flags
+pub record Before (mode : Mode) (t : ℕ) (bytes : List ℕ) (full : ℕ) (h : List ℕ) (d : ℕ) : Type 0 where
+  pub blocks : full ≡ (length bytes - 1) / 64
+  pub chained : h ≡ chain mode t bytes full
+  pub flagged : d ≡ bit_or (opening mode full) 2
+
+-- ---- A row of chaining values
+
+-- `count` of them are written from `at` on, and the others stay.
+pub record Placed (at count : ℕ) (value : ℕ → List ℕ) (old new : List (List ℕ)) : Type 0 where
+  pub within : (k : ℕ) → k < count → get_or new (at + k) [] ≡ value k
+  pub others : (i : ℕ) → (i < at) ⊎ (at + count ≤ i) → get_or new i [] ≡ get_or old i []
+
+-- The bytes of the node `i` of a level, counted from the left. Each has 2 ^ height chunks, but for the last one.
+abbrev pub slice : (height i : ℕ) (bytes : List ℕ) → List ℕ
+slice height i bytes = take (span height) (drop (span height * i) bytes)
+
+-- `cvs` starts with the chaining values of a whole level, which are `count`.
+pub record Level (mode : Mode) (first : ℕ) (bytes : List ℕ) (height count : ℕ) (cvs : List (List ℕ)) : Type 0 where
+  pub enough : length bytes ≤ span height * count
+  pub needed : span height * count < length bytes + span height
+  pub values : (i : ℕ)
+      → i < count
+      → get_or cvs i [] ≡ chaining_value (node mode (first + 2 ^ height * i) (slice height i bytes))
+
+-- The chaining values of the two nodes below the top one, whose bytes are more than one chunk
+pub record Halves (mode : Mode) (first : ℕ) (bytes : List ℕ) (left right : List ℕ) : Type 0 where
+  pub height : ℕ
+  pub low : height < 54
+  pub long : span height < length bytes
+  pub fits : length bytes ≤ span (suc height)
+  pub is_left : left ≡ chaining_value (node mode first (take (span height) bytes))
+  pub is_right : right ≡ chaining_value (node mode (first + 2 ^ height) (drop (span height) bytes))

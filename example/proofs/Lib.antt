@@ -1,0 +1,73 @@
+-- Copyright 2026 The blake3-rattle Authors
+-- SPDX-License-Identifier: GPL-3.0-only
+
+from RattleGenerated.Prelude use ThisTarget
+mod proofs ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use ℕ
+from Rattle.blake3.specs use After, Mode, deriving_key, equal, from_hex, hash, hashing, output
+from Rattle.blake3.specs.Lemmas use count_is, equal_itself, same_if_equal
+from Rattle.core.specs.Lemmas.Auto use auto
+from Rattle.example.crate.needs use
+    checksum-returns-goal, checksum-update-2-allowed-goal, fits-returns-goal, two_keys-returns-goal,
+    two_keys-fill-allowed-goal
+from RattleGenerated.Prelude use Ok
+from native.List use length-replicate
+from std.List use List, [], ◌++◌
+from std.Logic use inl, inr
+from std.Path use ap, subst, sym, ◌∙◌, ◌≡◌
+
+pub ruleset default_tactic = (auto)
+
+-- Two slices together are shorter than 2 ^ 64 bytes, since each is at most half of the memory.
+pub checksum-update-2-allowed {𝓁} : checksum-update-2-allowed-goal {𝓁}
+checksum-update-2-allowed known much =
+    let got = known.update.ensures.message hashing [] known.new-hasher.ensures.value in
+    let size = count_is hashing known.args.first.now known.update.result.old got in
+    absurd (omega only (much, size, known.ranges.first-length, known.ranges.second-length,
+      known.wide_words.address_space))
+
+pub checksum-returns {𝓁} : checksum-returns-goal {𝓁}
+checksum-returns known =
+    let first = known.update.ensures.message hashing [] known.new-hasher.ensures.value in
+    let second = known.update-2.ensures.message hashing known.args.first.now first in
+    let same : known.borrow-update.new ≡ known.update-2.result.old =
+      known.update.ensures.returns ∙ known.update-2.ensures.returns ∙ known.end-value in
+    let whole : List ℕ = known.args.first.now ++ known.args.second.now in
+    known.finalize.ensures.value hashing whole (subst (After hashing whole) (sym same) second)
+
+pub fits-returns {𝓁} : fits-returns-goal {𝓁}
+fits-returns known = elim known.match-from_hex.branch [
+  inl way ↦
+    let (text, here, is) = known.from_hex.ensures.value in
+    let wanted : List ℕ = way.in-Ok.field-0 in
+    let found : List ℕ = hash known.args.message.now in
+    let read : from_hex known.args.text.now ≡ Ok wanted = ap from_hex (sym here) ∙ sym is ∙ way.in-Ok.is in
+    let value : known.match-from_hex.value ≡ equal wanted found =
+      way.value-is ∙ way.eq.ensures.value ∙ ap (equal wanted) way.hash.ensures.value in
+    ((λ fine. read ∙ ap (λ it. Ok it) (same_if_equal wanted found (sym value ∙ fine))),
+    λ same. let alike : wanted ≡ found = grind only (read, same) in
+      value ∙ ap (λ it. equal it found) alike ∙ equal_itself found)
+  | inr way ↦
+    let (text, here, is) = known.from_hex.ensures.value in
+    ((λ fine. absurd (grind only (way.value-is, fine))),
+    λ same. absurd (grind only (ap from_hex (sym here) ∙ sym is ∙ way.in-Err.is, same)))
+]
+
+pub two_keys-fill-allowed {𝓁} : two_keys-fill-allowed-goal {𝓁}
+two_keys-fill-allowed known much =
+    let mode : Mode = deriving_key known.args.context.now in
+    let secret = known.args.secret.now in
+    let got = known.update.ensures.message mode [] known.new_derive_key-hasher.ensures.value in
+    let same : known.borrow-update.new ≡ known.update.result.old = known.update.ensures.returns ∙ known.end-value in
+    let reader = known.finalize_xof.ensures.value mode secret (subst (After mode secret) (sym same) got) in
+    absurd (omega only (much, ap (λ it. it.position) reader, length-replicate {A = ℕ} 64 0))
+
+pub two_keys-returns {𝓁} : two_keys-returns-goal {𝓁}
+two_keys-returns known =
+    let mode : Mode = deriving_key known.args.context.now in
+    let secret = known.args.secret.now in
+    let got = known.update.ensures.message mode [] known.new_derive_key-hasher.ensures.value in
+    let same : known.borrow-update.new ≡ known.update.result.old = known.update.ensures.returns ∙ known.end-value in
+    let reader = known.finalize_xof.ensures.value mode secret (subst (After mode secret) (sym same) got) in
+    known.fill.ensures.bytes ∙ λ i. output (reader i).top (reader i).position (length-replicate {A = ℕ} 64 0 i)

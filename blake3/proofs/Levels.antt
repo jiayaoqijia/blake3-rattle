@@ -1,0 +1,223 @@
+-- Copyright 2026 The blake3-rattle Authors
+-- SPDX-License-Identifier: GPL-3.0-only
+
+-- A part of the tree, level by level from the chunks up.
+
+from Prim.Native.Nat use suc, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌, ◌≤◌
+from Rattle.blake3.crate.proofs.Stack use low_height
+from Rattle.blake3.crate.proofs.Tree use is_chunk, join, last_slice, span-suc, some_span
+from Rattle.blake3.specs.Blake3 use Mode, chaining_value, chunk_node, node, parent, span
+from Rattle.blake3.specs.Internal use Halves, Level, Placed
+from native.List use
+    drop, get_or, get_or-set-ne, get_or-set_same, length, length-drop, length-take, set, take, take_of_length-le
+from native.Nat use mul-le-mul_left
+from std.List use List, []
+from std.Logic use inl, inr, ◌⊎◌
+from std.Path use ap, sym, ◌∙◌, ◌≡◌
+
+-- ---- The chunks
+
+abbrev leaf : (mode : Mode) (first : ℕ) (bytes : List ℕ) (k : ℕ) → List ℕ
+leaf mode first bytes k = chaining_value (chunk_node mode (first + k) (take 1024 (drop (1024 * k) bytes)))
+
+-- The first `n` chunks are done.
+abbrev pub Leaves : (mode : Mode) (first : ℕ) (bytes : List ℕ) (n : ℕ) (cvs : List (List ℕ)) → Type 0
+Leaves mode first bytes n cvs = (k : ℕ) → k < n → get_or cvs k [] ≡ leaf mode first bytes k
+
+pub more_leaves : (mode : Mode) (first : ℕ) (bytes : List ℕ) (n count : ℕ) (value : ℕ → List ℕ)
+  (old new : List (List ℕ))
+    → ((k : ℕ) → k < count → value k ≡ leaf mode first bytes (n + k))
+    → Placed n count value old new
+    → Leaves mode first bytes n old
+    → Leaves mode first bytes (n + count) new
+more_leaves mode first bytes n count value old new same placed so_far k below =
+    let cases : (k < n) ⊎ (n ≤ k) = omega in
+    elim cases [
+      | inl earlier ↦ placed.others k (inl earlier) ∙ so_far k earlier
+      | inr later ↦
+        let place : n + (k - n) ≡ k = omega in
+        ap (λ m. get_or new m []) (sym place) ∙ placed.within (k - n) omega ∙ same (k - n) omega
+        ∙ ap (leaf mode first bytes) place
+    ]
+
+pub one_leaf : (mode : Mode) (first : ℕ) (bytes : List ℕ) (n next : ℕ) (x : List ℕ) (cvs : List (List ℕ))
+    → n < length cvs
+    → next ≡ suc n
+    → x ≡ leaf mode first bytes n
+    → Leaves mode first bytes n cvs
+    → Leaves mode first bytes next (set cvs n x)
+one_leaf mode first bytes n next x cvs inside is is_x so_far k below =
+    let cases : (k < n) ⊎ (k ≡ n) = omega in
+    elim cases [
+      | inl earlier ↦ get_or-set-ne cvs n k x [] (λ same. absurd (omega (same, earlier))) ∙ so_far k earlier
+      | inr same ↦
+        ap (λ m. get_or (set cvs n x) m []) same ∙ get_or-set_same cvs n x [] inside ∙ is_x
+        ∙ ap (leaf mode first bytes) (sym same)
+    ]
+
+-- What is left for the last chunk may be all that it has.
+pub last_leaf : (mode : Mode) (first : ℕ) (bytes : List ℕ) (n : ℕ)
+    → length bytes ≤ 1024 * n + 1024
+    → chaining_value (chunk_node mode (first + n) (drop (1024 * n) bytes)) ≡ leaf mode first bytes n
+last_leaf mode first bytes n few =
+    ap (λ part. chaining_value (chunk_node mode (first + n) part))
+      (sym (take_of_length-le (drop (1024 * n) bytes) {i = 1024} (omega (length-drop (1024 * n) bytes, few))))
+
+pub lowest : (mode : Mode) (first : ℕ) (bytes : List ℕ) (n : ℕ) (cvs : List (List ℕ))
+    → length bytes ≤ 1024 * n
+    → 1024 * n < length bytes + 1024
+    → Leaves mode first bytes n cvs
+    → Level mode first bytes 0 n cvs
+lowest mode first bytes n cvs enough needed leaves = record {
+  enough = omega;
+  needed = omega;
+  values = λ i below.
+    let part : List ℕ = take 1024 (drop (1024 * i) bytes) in
+    let short : length part ≤ 1024 = omega (length-take 1024 (drop (1024 * i) bytes)) in
+    let number : first + i ≡ first + 2 ^ 0 * i = omega in
+    leaves i below
+    ∙ ap chaining_value (sym (is_chunk mode (first + i) part short))
+    ∙ ap (λ t. chaining_value (node mode t part)) number;
+}
+
+-- ---- One level up
+
+-- The first `i` pairs are replaced by their parents, and the rest of the chaining values is still as it was.
+pub record Paired (mode : Mode) (i : ℕ) (old now : List (List ℕ)) : Type 0 where
+  pub parents : (j : ℕ)
+      → j < i
+      → get_or now j [] ≡ chaining_value (parent mode (get_or old (2 * j) []) (get_or old (2 * j + 1) []))
+  pub others : (j : ℕ) → i ≤ j → get_or now j [] ≡ get_or old j []
+
+pub more_pairs : (mode : Mode) (i count next : ℕ) (value : ℕ → List ℕ) (old now new : List (List ℕ))
+    → next ≡ i + count
+    → ((k : ℕ)
+      → k < count
+      → value k
+        ≡ chaining_value (parent mode (get_or now (2 * (i + k)) []) (get_or now (2 * (i + k) + 1) [])))
+    → Placed i count value now new
+    → Paired mode i old now
+    → Paired mode next old new
+more_pairs mode i count next value old now new is same placed so_far = record {
+  parents = λ j below.
+    let cases : (j < i) ⊎ (i ≤ j) = omega in
+    elim cases [
+      | inl earlier ↦ placed.others j (inl earlier) ∙ so_far.parents j earlier
+      | inr later ↦
+        let place : i + (j - i) ≡ j = omega in
+        ap (λ m. get_or new m []) (sym place) ∙ placed.within (j - i) omega ∙ same (j - i) omega
+        ∙ (λ l. chaining_value (parent mode (get_or now (2 * place l) []) (get_or now (2 * place l + 1) [])))
+        ∙ λ l. chaining_value (parent mode (so_far.others (2 * j) omega l) (so_far.others (2 * j + 1) omega l))
+    ];
+  others = λ j after. placed.others j (inr omega) ∙ so_far.others j omega;
+}
+
+pub one_pair : (mode : Mode) (i next : ℕ) (x : List ℕ) (old now : List (List ℕ))
+    → i < length now
+    → next ≡ suc i
+    → x ≡ chaining_value (parent mode (get_or now (2 * i) []) (get_or now (2 * i + 1) []))
+    → Paired mode i old now
+    → Paired mode next old (set now i x)
+one_pair mode i next x old now inside is is_x so_far = record {
+  parents = λ j below.
+    let cases : (j < i) ⊎ (j ≡ i) = omega in
+    elim cases [
+      | inl earlier ↦ get_or-set-ne now i j x [] (λ same. absurd (omega (same, earlier))) ∙ so_far.parents j earlier
+      | inr same ↦
+        ap (λ m. get_or (set now i x) m []) same ∙ get_or-set_same now i x [] inside ∙ is_x
+        ∙ (λ l. chaining_value (parent mode (so_far.others (2 * i) omega l) (so_far.others (2 * i + 1) omega l)))
+        ∙ λ l. chaining_value (parent mode (get_or old (2 * sym same l) []) (get_or old (2 * sym same l + 1) []))
+    ];
+  others = λ j after. get_or-set-ne now i j x [] (λ same. absurd (omega (same, after, is))) ∙ so_far.others j omega;
+}
+
+-- `low` and `high` are the bytes of a node on both levels.
+grow : (low high n next : ℕ) → high ≡ low + low → n ≤ 2 * next → low * n ≤ high * next
+grow low high n next two fits = omega (mul-le-mul_left low fits, ap (λ h. h * next) two)
+
+close : (low high n next : ℕ) → high ≡ low + low → 2 * next ≤ n + 1 → high * next ≤ low * n + low
+close low high n next two fits = omega (mul-le-mul_left low fits, ap (λ h. h * next) two)
+
+low_by : (p n size : ℕ) → 2 < n → 1024 * p * n < size + 1024 * p → size < 2 ^ 64 → p < 2 ^ 54
+low_by p n size many needed few = omega (mul-le-mul_left (1024 * p) many, needed, few)
+
+inside : (low m n size : ℕ) → m < n → low * n < size + low → low * m < size
+inside low m n size below needed = omega (mul-le-mul_left low below, needed)
+
+split_last : (n i : ℕ) → n % 2 ≡ 1 → i ≤ n / 2 → (i < n / 2) ⊎ ((i ≡ n / 2) × (n % 2 ≡ 1))
+split_last n i single below =
+    let cases : (i < n / 2) ⊎ (i ≡ n / 2) = omega in
+    elim cases [ inl less ↦ inl less | inr same ↦ inr (same, single) ]
+
+the_last : (n i : ℕ) → i ≡ n / 2 → n % 2 ≡ 1 → n ≡ suc (2 * i)
+the_last n i here single = omega
+
+pub level_up : (mode : Mode) (first : ℕ) (bytes : List ℕ) (height n next : ℕ) (old new : List (List ℕ))
+    → length bytes < 2 ^ 64
+    → 2 < n
+    → next ≡ (n + 1) / 2
+    → ((i : ℕ)
+      → i < n / 2
+      → get_or new i [] ≡ chaining_value (parent mode (get_or old (2 * i) []) (get_or old (2 * i + 1) [])))
+    → (n % 2 ≡ 1 → get_or new (n / 2) [] ≡ get_or old (2 * (n / 2)) [])
+    → Level mode first bytes height n old
+    → Level mode first bytes (suc height) next new
+level_up mode first bytes height n next old new few many is pairs odd level =
+    let two = span-suc height in
+    let last : (n % 2 ≡ 0) ⊎ (n % 2 ≡ 1) = omega in
+    let some = some_span height in
+    let grown : span height * n ≤ span (suc height) * next = grow (span height) (span (suc height)) n next two omega in
+    let low : height < 54 = low_height height 54 (low_by (2 ^ height) n (length bytes) many level.needed few) in
+    record {
+      enough = omega (grown, level.enough);
+      needed = omega (close (span height) (span (suc height)) n next two omega, level.needed);
+      values = λ i below.
+        let cases : (i < n / 2) ⊎ ((i ≡ n / 2) × (n % 2 ≡ 1)) =
+          elim last [ inl even ↦ inl omega | inr single ↦ split_last n i single omega ] in
+        elim cases [
+          | inl pair ↦
+            let more : span height * suc (2 * i) < length bytes =
+              inside (span height) (suc (2 * i)) n (length bytes) omega level.needed in
+            let one : 2 * i + 1 ≡ suc (2 * i) = omega in
+            pairs i pair
+            ∙ (λ l. chaining_value (parent mode (level.values (2 * i) omega l)
+              ((ap (λ m. get_or old m []) one ∙ level.values (suc (2 * i)) omega) l)))
+            ∙ ap chaining_value (sym (join mode height i first bytes low more))
+          | inr (here, single) ↦
+            let end : length bytes ≤ span height * suc (2 * i) = omega
+              (ap (λ m. span height * m) (the_last n i here single), level.enough) in
+            let number : first + 2 ^ height * (2 * i) ≡ first + 2 ^ suc height * i = omega in
+            ap (λ m. get_or new m []) here ∙ odd single ∙ ap (λ m. get_or old (2 * m) []) (sym here)
+            ∙ level.values (2 * i) omega
+            ∙ λ l. chaining_value (node mode (number l) (sym (last_slice height i bytes end) l))
+        ];
+    }
+-- Two nodes are left.
+pub two_left : (mode : Mode) (first : ℕ) (bytes : List ℕ) (height : ℕ) (cvs : List (List ℕ))
+    → length bytes < 2 ^ 64
+    → Level mode first bytes height 2 cvs
+    → Halves mode first bytes (get_or cvs 0 []) (get_or cvs 1 [])
+two_left mode first bytes height cvs few level =
+    let two = span-suc height in
+    let some = some_span height in
+    let long : span height < length bytes = omega only (level.needed, some) in
+    let fits : length bytes ≤ span (suc height) = omega only (level.enough, two) in
+    let here : first + 2 ^ height * 0 ≡ first = omega in
+    let there : first + 2 ^ height * 1 ≡ first + 2 ^ height = omega in
+    let start : span height * 0 ≡ 0 = omega in
+    let next : span height * 1 ≡ span height = omega in
+    let rest : length (drop (span height) bytes) ≤ span height = omega only (length-drop (span height) bytes, fits, two)
+      in
+    record {
+      height = height;
+      low = low_height height 54 (omega only (long, few));
+      long = long;
+      fits = fits;
+      is_left = level.values 0 omega ∙ λ i. chaining_value
+        (node mode (here i) (take (span height) (drop (start i) bytes)));
+      is_right =
+        level.values 1 omega
+        ∙ (λ i. chaining_value (node mode (there i) (take (span height) (drop (next i) bytes))))
+        ∙ ap (λ part. chaining_value (node mode (first + 2 ^ height) part))
+            (take_of_length-le (drop (span height) bytes) {i = span height} rest);
+    }

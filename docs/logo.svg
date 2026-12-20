@@ -1,0 +1,26 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" width="128" height="128" role="img"
+  aria-label="blake3-rattle: a tree of four chunks whose root has a check mark, between brackets">
+  <rect width="128" height="128" rx="28" fill="#16213a"/>
+  <g fill="none" stroke="#4f6fa8" stroke-width="5" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M26 34 H16 V94 H26"/>
+    <path d="M102 34 H112 V94 H102"/>
+  </g>
+  <g fill="none" stroke="#7fa7ff" stroke-width="5" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M48 68 V60 H80 V68"/>
+    <path d="M64 60 V52"/>
+    <path d="M39 88 V80 H57 V88"/>
+    <path d="M48 80 V74"/>
+    <path d="M71 88 V80 H89 V88"/>
+    <path d="M80 80 V74"/>
+  </g>
+  <g fill="#7fa7ff">
+    <circle cx="48" cy="71" r="5"/>
+    <circle cx="80" cy="71" r="5"/>
+    <rect x="33" y="87" width="12" height="12" rx="3"/>
+    <rect x="51" y="87" width="12" height="12" rx="3"/>
+    <rect x="65" y="87" width="12" height="12" rx="3"/>
+    <rect x="83" y="87" width="12" height="12" rx="3"/>
+  </g>
+  <path d="M52 38 L61 48 L78 26" fill="none" stroke="#5fe3a1" stroke-width="8" stroke-linecap="round"
+    stroke-linejoin="round"/>
+</svg>
